@@ -43,35 +43,43 @@ async def seed():
     engine = create_async_engine(settings.DATABASE_URL, echo=False)
     factory = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
+    # This script DELETES every user, lead, task and appointment before inserting demo data.
+    # Never let it near a production database, whatever flags are given.
+    if settings.PRODUCTION or settings.ENVIRONMENT.strip().lower() in ("production", "prod"):
+        print("⛔ Refusing to seed: PRODUCTION / ENVIRONMENT say this is a production database.")
+        await engine.dispose()
+        return
+
     async with factory() as db:
         force_seed = "--force" in sys.argv
-        existing = await db.execute(text("SELECT count(*) FROM users"))
-        count = existing.scalar()
-        if count and count > 2 and not force_seed:
-            print(f"⚠️  Database already has {count} users — skipping seed to avoid duplicates.")
-            print("   Run with --force to clear tables and re-seed: python seed_demo.py --force")
+        users = (await db.execute(text("SELECT count(*) FROM users"))).scalar() or 0
+        leads = (await db.execute(text("SELECT count(*) FROM leads"))).scalar() or 0
+        if (users or leads) and not force_seed:
+            print(f"⚠️  Database already has {users} users and {leads} leads — not touching it.")
+            print("   This script deletes ALL users, leads, tasks and appointments before seeding.")
+            print("   Only on a disposable local/test database: python seed_demo.py --force")
             await engine.dispose()
             return
 
         # 1. USERS  (1 admin, 1 manager, 3 sales reps)
         admin = User(
-            name="Samyak Jain", email="admin@example.com", phone_number="+91 98200 11223",
+            name="Samyak Jain", username="admin@example.com", email="admin@example.com", phone_number="+91 98200 11223",
             hashed_password=hash_password("admin123"), role=UserRole.admin,
         )
         manager = User(
-            name="Priya Naik", email="priya@iwsfinserv.com", phone_number="+91 98200 44556",
+            name="Priya Naik", username="priya@iwsfinserv.com", email="priya@iwsfinserv.com", phone_number="+91 98200 44556",
             hashed_password=hash_password("manager123"), role=UserRole.manager,
         )
         rep_rahul = User(
-            name="Rahul Desai", email="rahul@iwsfinserv.com", phone_number="+91 98200 77889",
+            name="Rahul Desai", username="rahul@iwsfinserv.com", email="rahul@iwsfinserv.com", phone_number="+91 98200 77889",
             hashed_password=hash_password("rahul123"), role=UserRole.sales_rep,
         )
         rep_sneha = User(
-            name="Sneha Kamat", email="sneha@iwsfinserv.com", phone_number="+91 98200 99001",
+            name="Sneha Kamat", username="sneha@iwsfinserv.com", email="sneha@iwsfinserv.com", phone_number="+91 98200 99001",
             hashed_password=hash_password("sneha123"), role=UserRole.sales_rep,
         )
         rep_vikram = User(
-            name="Vikram Prabhu", email="vikram@iwsfinserv.com", phone_number="+91 98200 33445",
+            name="Vikram Prabhu", username="vikram@iwsfinserv.com", email="vikram@iwsfinserv.com", phone_number="+91 98200 33445",
             hashed_password=hash_password("vikram123"), role=UserRole.sales_rep,
         )
 
@@ -86,6 +94,10 @@ async def seed():
         await db.commit()
 
         db.add_all([admin, manager, rep_rahul, rep_sneha, rep_vikram])
+        await db.flush()
+        # The reps report to the demo manager, so team features (My Team, task assignment) have data.
+        for rep in (rep_rahul, rep_sneha, rep_vikram):
+            rep.manager_id = manager.id
         await db.flush()
         print(f"✅ Users created: {admin.id}, {manager.id}, {rep_rahul.id}, {rep_sneha.id}, {rep_vikram.id}")
 
