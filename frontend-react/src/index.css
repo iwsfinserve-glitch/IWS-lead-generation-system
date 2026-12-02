@@ -463,6 +463,25 @@ a:hover {
   border: 1px solid rgba(59, 130, 246, 0.3);
 }
 
+/* ── Task priority (red / yellow / green) ── */
+.badge-priority-high {
+  background: rgba(239, 68, 68, 0.15);
+  color: #f87171;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+}
+
+.badge-priority-medium {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.badge-priority-low {
+  background: rgba(16, 185, 129, 0.15);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.3);
+}
+
 /* ── Metric Card ── */
 .metric-card {
   background: var(--bg-card);

@@ -5,7 +5,7 @@ Task routes — CRUD with background Google Tasks sync.
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks, Query
-from sqlalchemy import select, or_
+from sqlalchemy import select, or_, case
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
@@ -15,6 +15,15 @@ from app.api.dependencies import get_current_user, require_roles
 from app.services.google_sync import sync_task_to_google, delete_google_task
 
 router = APIRouter(prefix="/tasks", tags=["Tasks"])
+
+PRIORITY_RANK = case({"high": 0, "medium": 1, "low": 2}, value=Task.priority, else_=1)
+TASK_ORDER = (
+    case((Task.status == "needsAction", 0), else_=1),
+    Task.due.asc().nulls_last(),
+    Task.end_time.asc().nulls_last(),
+    PRIORITY_RANK,
+    Task.assigned_on.desc(),
+)
 
 
 async def _check_task_lead(db: AsyncSession, lead_id: int | None, current_user: User) -> None:
@@ -40,12 +49,14 @@ async def _create_task_record(
     db: AsyncSession,
     current_user: User,
     lead_id: int | None = None,
+    priority: str = "medium",
 ) -> TaskRead:
     """Shared helper that creates a Task record and optionally syncs to Google."""
     task = Task(
         user_id=user_id,
         assigned_by=assigned_by,
         lead_id=lead_id,
+        priority=priority,
         title=title,
         notes=notes,
         due=due,
@@ -81,7 +92,8 @@ async def list_tasks(
         query = query.where(or_(Task.user_id == current_user.id, Task.assigned_by == current_user.id))
     if lead_id is not None:
         query = query.where(Task.lead_id == lead_id)
-    query = query.order_by(Task.assigned_on.desc()).offset(skip).limit(limit)
+    # Pending first; then the nearest due date (tasks without one last); then high > medium > low priority.
+    query = query.order_by(*TASK_ORDER).offset(skip).limit(limit)
     result = await db.execute(query)
     return [TaskRead.from_orm_task(t) for t in result.scalars().all()]
 
@@ -111,6 +123,7 @@ async def create_task(
         user_id=payload.user_id,
         assigned_by=current_user.id,
         lead_id=payload.lead_id,
+        priority=payload.priority,
         title=payload.title,
         notes=payload.notes,
         due=payload.due,
@@ -134,6 +147,7 @@ async def create_self_task(
         user_id=current_user.id,
         assigned_by=current_user.id,
         lead_id=payload.lead_id,
+        priority=payload.priority,
         title=payload.title,
         notes=payload.notes,
         due=payload.due,

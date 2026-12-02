@@ -10,6 +10,7 @@ class TaskCreate(BaseModel):
     user_id: int
     title: str = Field(..., min_length=1, max_length=500)
     lead_id: int | None = None
+    priority: str = Field("medium", pattern=r"^(high|medium|low)$")
     notes: str | None = None
     due: date | None = None
     end_time: datetime | None = None
@@ -29,6 +30,7 @@ class TaskRead(BaseModel):
     title: str
     notes: str | None
     status: str
+    priority: str = "medium"
     assigned_on: datetime
     due: date | None
     end_time: datetime | None = None
@@ -52,6 +54,7 @@ class TaskRead(BaseModel):
             title=task.title,
             notes=task.notes,
             status=task.status,
+            priority=task.priority or "medium",
             assigned_on=task.assigned_on,
             due=task.due,
             end_time=task.end_time,
@@ -70,6 +73,7 @@ class TaskUpdate(BaseModel):
     title: str | None = Field(None, min_length=1, max_length=500)
     notes: str | None = None
     status: str | None = Field(None, pattern=r"^(needsAction|completed)$")
+    priority: str | None = Field(None, pattern=r"^(high|medium|low)$")
     due: date | None = None
     end_time: datetime | None = None
 
@@ -85,6 +89,7 @@ class TaskSelfCreate(BaseModel):
     """Schema for reps creating tasks assigned to themselves."""
     title: str = Field(..., min_length=1, max_length=500)
     lead_id: int | None = None
+    priority: str = Field("medium", pattern=r"^(high|medium|low)$")
     notes: str | None = None
     due: date | None = None
     end_time: datetime | None = None

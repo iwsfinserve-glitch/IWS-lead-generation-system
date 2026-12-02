@@ -151,7 +151,14 @@ function SalesRepDashboard() {
             <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>No pending tasks. Great work!</p>
           ) : pending.map((t) => (
             <div key={t.id} style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
-              <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{t.title}</div>
+              <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>
+                {t.title}
+                {t.priority && t.priority !== 'medium' && (
+                  <span className={`badge badge-priority-${t.priority}`} style={{ marginLeft: 6, fontSize: '0.65rem' }}>
+                    {t.priority === 'high' ? 'High' : 'Low'}
+                  </span>
+                )}
+              </div>
               <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
                 Due: {t.end_time ? new Date(t.end_time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : (t.due || 'No due date')} {t.lead_name ? `· ${t.lead_name}` : ''}
               </div>
@@ -406,7 +413,14 @@ function ManagerDashboard() {
             <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>No pending tasks. Great work!</p>
           ) : pending.map((t) => (
             <div key={t.id} style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
-              <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{t.title}</div>
+              <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>
+                {t.title}
+                {t.priority && t.priority !== 'medium' && (
+                  <span className={`badge badge-priority-${t.priority}`} style={{ marginLeft: 6, fontSize: '0.65rem' }}>
+                    {t.priority === 'high' ? 'High' : 'Low'}
+                  </span>
+                )}
+              </div>
               <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
                 Due: {t.end_time ? new Date(t.end_time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : (t.due || 'No due date')} {t.lead_name ? `· ${t.lead_name}` : ''}
               </div>

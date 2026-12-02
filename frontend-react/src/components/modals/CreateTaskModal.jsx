@@ -17,6 +17,7 @@ export default function CreateTaskModal({ leadId, onClose, onCreated }) {
     due: '',
     due_time: '',
     assigned_to_id: '',
+    priority: 'medium',
   });
   const [saving, setSaving] = useState(false);
 
@@ -46,6 +47,7 @@ export default function CreateTaskModal({ leadId, onClose, onCreated }) {
       const payload = {
         title:   form.title.trim(),
         lead_id: parseInt(form.lead_id, 10),
+        priority: form.priority,
         notes:   form.notes.trim() || null,
         due:     form.due || null,
         end_time: endTime,
@@ -93,6 +95,14 @@ export default function CreateTaskModal({ leadId, onClose, onCreated }) {
             <input type="time" className="form-input" value={form.due_time}
               onChange={(e) => set('due_time', e.target.value)} id="task-due-time" />
           </div>
+        </div>
+        <div className="form-group">
+          <label className="form-label" htmlFor="task-priority">Priority</label>
+          <select className="form-select" value={form.priority} onChange={(e) => set('priority', e.target.value)} id="task-priority">
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
         </div>
         {isManagerOrAdmin && reps.length > 0 && (
           <div className="form-group">

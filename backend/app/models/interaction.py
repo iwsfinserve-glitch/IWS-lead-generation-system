@@ -15,7 +15,7 @@ Task         — An internal work item assigned to a user, optionally
 from datetime import date, datetime, timezone
 
 from sqlalchemy import (
-    Integer, String, Boolean, Enum, Date, DateTime, ForeignKey, Text, JSON, Index,
+    Integer, String, Boolean, Enum, Date, DateTime, ForeignKey, Text, JSON, Index, CheckConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -153,6 +153,7 @@ class Task(Base):
     """
 
     __tablename__ = "tasks"
+    __table_args__ = (CheckConstraint("priority IN ('high', 'medium', 'low')", name="ck_tasks_priority"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
 
@@ -173,6 +174,10 @@ class Task(Base):
     status: Mapped[str] = mapped_column(
         String(50), nullable=False, default="needsAction",
         comment="needsAction | completed",
+    )
+    priority: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="medium", server_default="medium",
+        comment="high | medium | low",
     )
 
     assigned_on: Mapped[datetime] = mapped_column(

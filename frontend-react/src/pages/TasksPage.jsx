@@ -10,6 +10,7 @@ import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 
 const PAGE_SIZE = 15;
+const PRIORITY_LABEL = { high: 'High', medium: 'Medium', low: 'Low' };
 
 function TaskCard({ task, onComplete, onExtend, onApproveExt, onRejectExt, isManagerOrAdmin, isSelf }) {
   const isPending   = task.status === 'needsAction';
@@ -27,6 +28,11 @@ function TaskCard({ task, onComplete, onExtend, onApproveExt, onRejectExt, isMan
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
           {isCompleted ? <CheckCircle2 size={16} color="var(--success)" /> : isOverdue ? <AlertCircle size={16} color="var(--danger)" /> : <Clock size={16} color="var(--primary-light)" />}
           <span style={{ fontWeight: 700, fontSize: '0.95rem' }}>{task.title}</span>
+          {task.priority && (
+            <span className={`badge badge-priority-${task.priority}`} id={`task-priority-${task.id}`}>
+              {PRIORITY_LABEL[task.priority] || task.priority} priority
+            </span>
+          )}
           {isOverdue && <span className="badge badge-non-pot">Overdue</span>}
           {isCompleted && <span className="badge badge-converted">Done</span>}
         </div>
@@ -153,7 +159,9 @@ export default function TasksPage() {
   };
 
   const pending   = tasks.filter((t) => t.status === 'needsAction');
-  const completed = tasks.filter((t) => t.status === 'completed');
+  // Pending keeps the server's order (nearest due date first, then priority); completed shows the latest first.
+  const completed = tasks.filter((t) => t.status === 'completed')
+    .sort((a, b) => new Date(b.completed_at || 0) - new Date(a.completed_at || 0));
 
   const TABS = [
     { key: 'pending',   label: 'Pending',   data: pending },
