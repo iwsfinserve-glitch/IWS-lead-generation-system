@@ -75,15 +75,20 @@ async def list_leads(
     if assigned_rep_id:
         query = query.where(Lead.assigned_rep_id == assigned_rep_id)
     if search:
-        query = query.where(
-            or_(
-                Lead.name.ilike(f"%{search}%"),
-                Lead.email.ilike(f"%{search}%"),
-                Lead.phone_number.ilike(f"%{search}%"),
-                Lead.profession.ilike(f"%{search}%"),
-                LeadSource.name.ilike(f"%{search}%"),
+        # Every word typed must match somewhere (name, email, phone, profession or source), in any order,
+        # so "Anna Vanita" finds "Anna Maria Vanita" and "Vanita, Anna". Searching the whole phrase as one
+        # string failed whenever a middle name, extra space or different word order was involved.
+        for term in search.split()[:8]:
+            pattern = f"%{term}%"
+            query = query.where(
+                or_(
+                    Lead.name.ilike(pattern),
+                    Lead.email.ilike(pattern),
+                    Lead.phone_number.ilike(pattern),
+                    Lead.profession.ilike(pattern),
+                    LeadSource.name.ilike(pattern),
+                )
             )
-        )
 
     query = query.order_by(Lead.created_at.desc()).offset(skip).limit(limit)
     result = await db.execute(query)

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import Modal from '../common/Modal';
-import { getLeads } from '../../api/leadsApi';
+import LeadSearchSelect from '../common/LeadSearchSelect';
 import { getUsers } from '../../api/usersApi';
 import { createTask } from '../../api/tasksApi';
 import { useAuth } from '../../context/AuthContext';
@@ -8,7 +8,6 @@ import toast from 'react-hot-toast';
 
 export default function CreateTaskModal({ leadId, onClose, onCreated }) {
   const { isManagerOrAdmin, user } = useAuth();
-  const [leads, setLeads] = useState([]);
   const [reps, setReps]   = useState([]);
   const [form, setForm] = useState({
     lead_id: leadId || '',
@@ -22,14 +21,13 @@ export default function CreateTaskModal({ leadId, onClose, onCreated }) {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (!leadId && user?.id) {
-      const repId = (isManagerOrAdmin && form.assigned_to_id) ? parseInt(form.assigned_to_id) : user.id;
-      getLeads({ assigned_rep_id: repId, limit: 500 }).then(setLeads).catch(() => {});
-    }
     if (isManagerOrAdmin) {
       getUsers().then((u) => setReps(u.filter((x) => x.role === 'sales_rep'))).catch(() => {});
     }
-  }, [leadId, isManagerOrAdmin, user?.id, form.assigned_to_id]);
+  }, [isManagerOrAdmin]);
+
+  // Lead search is limited to the leads of the person the task is for (the chosen rep, or yourself).
+  const leadOwnerId = (isManagerOrAdmin && form.assigned_to_id) ? parseInt(form.assigned_to_id, 10) : user?.id;
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -72,11 +70,9 @@ export default function CreateTaskModal({ leadId, onClose, onCreated }) {
       <form onSubmit={handleSubmit} id="create-task-form">
         {!leadId && (
           <div className="form-group">
-            <label className="form-label">Lead *</label>
-            <select className="form-select" value={form.lead_id} onChange={(e) => set('lead_id', e.target.value)} id="task-lead-select">
-              <option value="">Select lead…</option>
-              {leads.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-            </select>
+            <label className="form-label" htmlFor="task-lead-search">Lead *</label>
+            <LeadSearchSelect id="task-lead-search" value={form.lead_id} assignedRepId={leadOwnerId}
+              onChange={(id) => set('lead_id', id)} />
           </div>
         )}
         <div className="form-group">
@@ -107,7 +103,8 @@ export default function CreateTaskModal({ leadId, onClose, onCreated }) {
         {isManagerOrAdmin && reps.length > 0 && (
           <div className="form-group">
             <label className="form-label">Assign To</label>
-            <select className="form-select" value={form.assigned_to_id} onChange={(e) => set('assigned_to_id', e.target.value)} id="task-assignee-select">
+            <select className="form-select" value={form.assigned_to_id}
+              onChange={(e) => setForm((f) => ({ ...f, assigned_to_id: e.target.value, lead_id: leadId || '' }))} id="task-assignee-select">
               <option value="">Unassigned (self-assign)</option>
               {reps.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
