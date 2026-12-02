@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import Modal from '../common/Modal';
 import LeadSearchSelect from '../common/LeadSearchSelect';
-import { getUsers } from '../../api/usersApi';
+import { getTransferTargets } from '../../api/usersApi';
 import { createTask } from '../../api/tasksApi';
 import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
@@ -21,8 +21,10 @@ export default function CreateTaskModal({ leadId, onClose, onCreated }) {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    // Only people the server lets you assign to: a manager's direct reports, or for an admin everyone
+    // except other admins (same rule as lead transfers).
     if (isManagerOrAdmin) {
-      getUsers().then((u) => setReps(u.filter((x) => x.role === 'sales_rep'))).catch(() => {});
+      getTransferTargets().then(setReps).catch(() => toast.error('Could not load your team list'));
     }
   }, [isManagerOrAdmin]);
 
@@ -49,13 +51,8 @@ export default function CreateTaskModal({ leadId, onClose, onCreated }) {
         notes:   form.notes.trim() || null,
         due:     form.due || null,
         end_time: endTime,
-        user_id: form.assigned_to_id ? parseInt(form.assigned_to_id) : (isManagerOrAdmin ? null : user?.id),
+        user_id: form.assigned_to_id ? parseInt(form.assigned_to_id, 10) : user?.id,
       };
-      if (isManagerOrAdmin && !payload.user_id) {
-          toast.error("Please assign the task to a user.");
-          setSaving(false);
-          return;
-      }
       await createTask(payload);
       onCreated?.();
     } catch (err) {
@@ -100,12 +97,12 @@ export default function CreateTaskModal({ leadId, onClose, onCreated }) {
             <option value="low">Low</option>
           </select>
         </div>
-        {isManagerOrAdmin && reps.length > 0 && (
+        {isManagerOrAdmin && (
           <div className="form-group">
             <label className="form-label">Assign To</label>
             <select className="form-select" value={form.assigned_to_id}
               onChange={(e) => setForm((f) => ({ ...f, assigned_to_id: e.target.value, lead_id: leadId || '' }))} id="task-assignee-select">
-              <option value="">Unassigned (self-assign)</option>
+              <option value="">Myself</option>
               {reps.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
           </div>

@@ -5,6 +5,8 @@ import Navbar from '../components/layout/Navbar';
 import Pagination from '../components/common/Pagination';
 import CreateTaskModal from '../components/modals/CreateTaskModal';
 import RequestDueDateModal from '../components/modals/RequestDueDateModal';
+import EditTaskModal from '../components/modals/EditTaskModal';
+import CancelTaskModal from '../components/modals/CancelTaskModal';
 import { getTasks, updateTask, getDueDateRequests, updateDueDateRequest } from '../api/tasksApi';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
@@ -12,9 +14,13 @@ import toast from 'react-hot-toast';
 const PAGE_SIZE = 15;
 const PRIORITY_LABEL = { high: 'High', medium: 'Medium', low: 'Low' };
 
-function TaskCard({ task, onComplete, onExtend, onApproveExt, onRejectExt, isManagerOrAdmin, isSelf }) {
+function TaskCard({ task, onComplete, onExtend, onEdit, onCancel, isManagerOrAdmin, isSelf, currentUserId }) {
   const isPending   = task.status === 'needsAction';
   const isCompleted = task.status === 'completed';
+  const isCancelled = task.status === 'cancelled';
+  const canEdit     = isSelf || isManagerOrAdmin;
+  // A rep can cancel only tasks they gave themselves; a manager-assigned task needs the manager.
+  const canCancel   = isManagerOrAdmin || task.assigned_by == null || String(task.assigned_by) === String(currentUserId);
   const targetEnd   = task.end_time ? new Date(task.end_time) : (task.due ? new Date(`${task.due}T23:59:59`) : null);
   const isOverdue   = isPending && targetEnd && targetEnd < new Date();
 
@@ -23,7 +29,7 @@ function TaskCard({ task, onComplete, onExtend, onApproveExt, onRejectExt, isMan
     : null;
 
   return (
-    <div className="glass-card" style={{ padding: 16, display: 'grid', gridTemplateColumns: '1fr auto', gap: 12, alignItems: 'start', borderLeft: `3px solid ${isOverdue ? 'var(--danger)' : isCompleted ? 'var(--success)' : 'var(--primary)'}` }}>
+    <div className="glass-card" style={{ padding: 16, display: 'grid', gridTemplateColumns: '1fr auto', gap: 12, alignItems: 'start', opacity: isCancelled ? 0.75 : 1, borderLeft: `3px solid ${isOverdue ? 'var(--danger)' : isCompleted ? 'var(--success)' : isCancelled ? 'var(--text-muted)' : 'var(--primary)'}` }}>
       <div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
           {isCompleted ? <CheckCircle2 size={16} color="var(--success)" /> : isOverdue ? <AlertCircle size={16} color="var(--danger)" /> : <Clock size={16} color="var(--primary-light)" />}
@@ -35,6 +41,7 @@ function TaskCard({ task, onComplete, onExtend, onApproveExt, onRejectExt, isMan
           )}
           {isOverdue && <span className="badge badge-non-pot">Overdue</span>}
           {isCompleted && <span className="badge badge-converted">Done</span>}
+          {isCancelled && <span className="badge badge-unassigned">Cancelled</span>}
         </div>
         <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
           {formattedEndTime ? (
@@ -51,6 +58,11 @@ function TaskCard({ task, onComplete, onExtend, onApproveExt, onRejectExt, isMan
           {task.assigned_by_name && <span style={{display:'flex', gap:4, alignItems:'center'}}><User size={14}/> Assigned by: {task.assigned_by_name}</span>}
         </div>
         {task.notes && <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 6, fontStyle: 'italic' }}>{task.notes}</div>}
+        {isCancelled && task.cancel_reason && (
+          <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 6 }}>
+            Cancelled{task.cancelled_at ? ` on ${new Date(task.cancelled_at).toLocaleDateString()}` : ''}: {task.cancel_reason}
+          </div>
+        )}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-end' }}>
         {isPending && isSelf && (
@@ -62,6 +74,16 @@ function TaskCard({ task, onComplete, onExtend, onApproveExt, onRejectExt, isMan
               Extend
             </button>
           </>
+        )}
+        {isPending && canEdit && (
+          <button className="btn btn-ghost btn-sm" onClick={() => onEdit(task)} id={`task-edit-${task.id}`}>
+            Edit
+          </button>
+        )}
+        {isPending && canEdit && canCancel && (
+          <button className="btn btn-ghost btn-sm" onClick={() => onCancel(task)} id={`task-cancel-${task.id}`}>
+            Cancel
+          </button>
         )}
         {isPending && !isSelf && isManagerOrAdmin && (
           <button className="btn btn-primary btn-sm" onClick={() => onComplete(task.id)} id={`task-complete-mgr-${task.id}`}>
@@ -114,6 +136,8 @@ export default function TasksPage() {
   const [page, setPage]           = useState(1);
   const [showCreate, setShowCreate] = useState(false);
   const [extTask, setExtTask]     = useState(null);
+  const [editTask, setEditTask]   = useState(null);
+  const [cancelTask, setCancelTask] = useState(null);
 
   const fetchAll = useCallback(async () => {
     setLoading(true);
@@ -163,9 +187,13 @@ export default function TasksPage() {
   const completed = tasks.filter((t) => t.status === 'completed')
     .sort((a, b) => new Date(b.completed_at || 0) - new Date(a.completed_at || 0));
 
+  const cancelled = tasks.filter((t) => t.status === 'cancelled')
+    .sort((a, b) => new Date(b.cancelled_at || 0) - new Date(a.cancelled_at || 0));
+
   const TABS = [
     { key: 'pending',   label: 'Pending',   data: pending },
     { key: 'completed', label: 'Completed',  data: completed },
+    { key: 'cancelled', label: 'Cancelled',  data: cancelled },
     ...(isManagerOrAdmin ? [{ key: 'extensions', label: 'Extension Requests', data: extReqs }] : []),
   ];
 
@@ -227,8 +255,11 @@ export default function TasksPage() {
                   task={t}
                   isManagerOrAdmin={isManagerOrAdmin}
                   isSelf={String(t.user_id) === String(user?.id)}
+                  currentUserId={user?.id}
                   onComplete={handleComplete}
                   onExtend={handleExtRequest}
+                  onEdit={setEditTask}
+                  onCancel={setCancelTask}
                 />
               ))}
             </div>
@@ -238,6 +269,8 @@ export default function TasksPage() {
       </div>
 
       {showCreate && <CreateTaskModal onClose={() => setShowCreate(false)} onCreated={() => { setShowCreate(false); fetchAll(); }} />}
+      {editTask && <EditTaskModal task={editTask} onClose={() => setEditTask(null)} onSaved={() => { setEditTask(null); fetchAll(); }} />}
+      {cancelTask && <CancelTaskModal task={cancelTask} onClose={() => setCancelTask(null)} onCancelled={() => { setCancelTask(null); fetchAll(); }} />}
       {extTask && <RequestDueDateModal task={extTask} onClose={() => setExtTask(null)} onRequested={() => { setExtTask(null); fetchAll(); }} />}
     </>
   );

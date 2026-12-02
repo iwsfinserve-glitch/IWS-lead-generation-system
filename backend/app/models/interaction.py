@@ -173,7 +173,7 @@ class Task(Base):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(
         String(50), nullable=False, default="needsAction",
-        comment="needsAction | completed",
+        comment="needsAction | completed | cancelled",
     )
     priority: Mapped[str] = mapped_column(
         String(10), nullable=False, default="medium", server_default="medium",
@@ -206,6 +206,11 @@ class Task(Base):
     completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True,
     )
+    # Cancelling keeps the task in the history with the reason, instead of deleting it.
+    cancelled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    cancel_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     google_task_id: Mapped[str | None] = mapped_column(
         String(255), unique=True, nullable=True,

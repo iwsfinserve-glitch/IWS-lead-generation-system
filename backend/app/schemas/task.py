@@ -42,6 +42,8 @@ class TaskRead(BaseModel):
     assigned_by_name: str | None = None
     lead_id: int | None = None
     lead_name: str | None = None
+    cancelled_at: datetime | None = None
+    cancel_reason: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -66,14 +68,18 @@ class TaskRead(BaseModel):
             assigned_by_name=task.assigner.name if task.assigner else None,
             lead_id=task.lead_id,
             lead_name=task.lead.name if task.lead else None,
+            cancelled_at=task.cancelled_at,
+            cancel_reason=task.cancel_reason,
         )
 
 
 class TaskUpdate(BaseModel):
     title: str | None = Field(None, min_length=1, max_length=500)
     notes: str | None = None
-    status: str | None = Field(None, pattern=r"^(needsAction|completed)$")
+    status: str | None = Field(None, pattern=r"^(needsAction|completed|cancelled)$")
     priority: str | None = Field(None, pattern=r"^(high|medium|low)$")
+    lead_id: int | None = None
+    cancel_reason: str | None = Field(None, max_length=500)
     due: date | None = None
     end_time: datetime | None = None
 

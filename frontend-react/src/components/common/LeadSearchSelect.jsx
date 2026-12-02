@@ -6,15 +6,16 @@ import { getLeads } from '../../api/leadsApi';
  * Type-to-search lead picker. Replaces the plain <select> that loaded at most 500 leads and could not be
  * typed into. Asks the server for up to 20 matches as you type (every word must match, in any order).
  *
- * Props: value (lead id or ''), onChange(id, lead), assignedRepId (optional filter), id, placeholder.
+ * Props: value (lead id or ''), onChange(id, lead), assignedRepId (optional filter), id, placeholder,
+ *        initialLead ({ id, name } of an already-linked lead, shown as chosen).
  */
-export default function LeadSearchSelect({ value, onChange, assignedRepId, id = 'lead-search', placeholder = 'Type a name, phone or email…' }) {
+export default function LeadSearchSelect({ value, onChange, assignedRepId, initialLead = null, id = 'lead-search', placeholder = 'Type a name, phone or email…' }) {
   const [query, setQuery]       = useState('');
   const [results, setResults]   = useState([]);
   const [open, setOpen]         = useState(false);
   const [active, setActive]     = useState(-1);
   const [loading, setLoading]   = useState(false);
-  const [selected, setSelected] = useState(null);
+  const [selected, setSelected] = useState(initialLead && initialLead.id ? initialLead : null);
   const boxRef = useRef(null);
   const listId = `${id}-results`;
 

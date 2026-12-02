@@ -444,7 +444,8 @@ async def sync_task_to_google(user, task, action: str) -> None:
         task_body: dict = {
             "title": task.title,
             "notes": task.notes or "",
-            "status": task.status,
+            # Google Tasks only knows needsAction / completed: a cancelled task shows as completed there.
+            "status": "completed" if task.status == "cancelled" else task.status,
         }
 
         if task.due:

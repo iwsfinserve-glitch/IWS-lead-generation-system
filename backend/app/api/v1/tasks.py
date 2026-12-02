@@ -187,6 +187,27 @@ async def update_task(
 
     update_data = payload.model_dump(exclude_unset=True)
     old_status = task.status
+    cancel_reason = (update_data.pop("cancel_reason", None) or "").strip()
+
+    if update_data.get("lead_id") is not None:
+        await _check_task_lead(db, update_data["lead_id"], current_user)
+
+    new_status = update_data.get("status")
+    if new_status == "cancelled" and old_status != "cancelled":
+        if len(cancel_reason) < 3:
+            raise HTTPException(status_code=422, detail="Please give a reason for cancelling the task.")
+        if (current_user.is_sales_rep and task.assigned_by is not None
+                and task.assigned_by != current_user.id):
+            raise HTTPException(
+                status_code=403,
+                detail="This task was assigned by your manager. Ask them to cancel it, or request an extension.",
+            )
+        task.cancelled_at = datetime.now(timezone.utc)
+        task.cancel_reason = cancel_reason
+        task.completed_at = None
+    elif new_status == "needsAction" and old_status == "cancelled":
+        task.cancelled_at = None
+        task.cancel_reason = None
 
     for field, value in update_data.items():
         setattr(task, field, value)
