@@ -120,6 +120,14 @@ class LeadRead(BaseModel):
         )
 
 
+class LeadPage(BaseModel):
+    """One page of leads and how many match in total (GET /leads/page)."""
+    items: list[LeadRead]
+    total: int
+    skip: int
+    limit: int
+
+
 class LeadUpdate(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=255)
     profession: str | None = None

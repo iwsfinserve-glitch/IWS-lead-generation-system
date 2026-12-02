@@ -21,7 +21,7 @@ from app.db.session import get_db
 from app.db.base import User, Lead, LeadSource, LeadTimeline
 from app.models.enums import LeadStatus
 from app.schemas.lead import (
-    LeadCreate, LeadRead, LeadUpdate,
+    LeadCreate, LeadRead, LeadUpdate, LeadPage,
     LeadTimelineCreate, LeadTimelineRead, LeadTimelineUpdate,
     WebLeadCreate, ReraLeadIngest, ReraIngestResponse
 )
@@ -66,26 +66,26 @@ async def _check_source_detail(db: AsyncSession, source_id: int | None, detail: 
         raise HTTPException(status_code=422, detail=f"Please add details for the '{source.name}' source: {what}.")
 
 
-@router.get("/", response_model=list[LeadRead])
-async def list_leads(
-    status_filter: LeadStatus | None = Query(None, alias="status"),
+def _filtered_leads_query(
+    *,
+    status_filter: LeadStatus | None = None,
+    statuses: list[LeadStatus] | None = None,
     source_id: int | None = None,
     assigned_rep_id: int | None = None,
+    unassigned_only: bool = False,
     search: str | None = None,
-    skip: int = Query(0, ge=0),
-    limit: int = Query(100, ge=1, le=20000),
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
 ):
-    """List leads with optional filters."""
-    from sqlalchemy.orm import outerjoin
+    """Lead query with the list filters applied (shared by GET / and GET /page)."""
     query = select(Lead).outerjoin(LeadSource, Lead.source_id == LeadSource.id)
-
     if status_filter:
         query = query.where(Lead.status == status_filter)
+    if statuses:
+        query = query.where(Lead.status.in_(statuses))
     if source_id:
         query = query.where(Lead.source_id == source_id)
-    if assigned_rep_id:
+    if unassigned_only:
+        query = query.where(Lead.assigned_rep_id.is_(None))
+    elif assigned_rep_id:
         query = query.where(Lead.assigned_rep_id == assigned_rep_id)
     if search:
         # Every word typed must match somewhere (name, email, phone, profession or source), in any order,
@@ -102,11 +102,65 @@ async def list_leads(
                     LeadSource.name.ilike(pattern),
                 )
             )
+    return query
 
+
+def _parse_statuses(statuses: str | None) -> list[LeadStatus] | None:
+    if not statuses:
+        return None
+    try:
+        return [LeadStatus(s.strip()) for s in statuses.split(",") if s.strip()]
+    except ValueError:
+        raise HTTPException(status_code=422, detail="Unknown lead status in 'statuses'")
+
+
+@router.get("/", response_model=list[LeadRead])
+async def list_leads(
+    status_filter: LeadStatus | None = Query(None, alias="status"),
+    source_id: int | None = None,
+    assigned_rep_id: int | None = None,
+    search: str | None = None,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=20000),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """List leads with optional filters."""
+    query = _filtered_leads_query(status_filter=status_filter, source_id=source_id,
+                                  assigned_rep_id=assigned_rep_id, search=search)
     query = query.order_by(Lead.created_at.desc()).offset(skip).limit(limit)
     result = await db.execute(query)
     leads = result.scalars().all()
     return [LeadRead.from_orm_lead(l) for l in leads]
+
+
+@router.get("/page", response_model=LeadPage)
+async def list_leads_page(
+    status_filter: LeadStatus | None = Query(None, alias="status"),
+    statuses: str | None = Query(None, description="Comma-separated statuses, e.g. in_progress,potential"),
+    source_id: int | None = None,
+    assigned_rep_id: int | None = None,
+    unassigned_only: bool = False,
+    search: str | None = None,
+    sort: str = Query("name", pattern=r"^(name|created)$"),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(15, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """One page of leads plus the total that match, for the Lead Database page.
+
+    Replaces loading every lead into the browser (limit=20000) and filtering there. Filters, sorting and
+    paging all happen in the database; only `limit` (max 100) leads are returned.
+    """
+    query = _filtered_leads_query(
+        status_filter=status_filter, statuses=_parse_statuses(statuses), source_id=source_id,
+        assigned_rep_id=assigned_rep_id, unassigned_only=unassigned_only, search=search,
+    )
+    total = (await db.execute(select(func.count()).select_from(query.with_only_columns(Lead.id).subquery()))).scalar_one()
+    order = (func.lower(Lead.name).asc(), Lead.id.asc()) if sort == "name" else (Lead.created_at.desc(), Lead.id.desc())
+    rows = (await db.execute(query.order_by(*order).offset(skip).limit(limit))).scalars().all()
+    return LeadPage(items=[LeadRead.from_orm_lead(l) for l in rows], total=total, skip=skip, limit=limit)
 
 
 
