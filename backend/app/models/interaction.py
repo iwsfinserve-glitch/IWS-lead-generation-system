@@ -415,6 +415,9 @@ class LeadUpdateRequest(Base):
     proposed_source_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("lead_sources.id", ondelete="SET NULL"), nullable=True,
     )
+    # Detail that goes with the source (e.g. who referred the lead). When the source changes, the lead
+    # takes this detail as-is (None clears it); with no source change, None means "not changing".
+    proposed_source_detail: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     # Snapshot of current values at request time — used for the diff display
     current_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -424,6 +427,7 @@ class LeadUpdateRequest(Base):
     current_source_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("lead_sources.id", ondelete="SET NULL"), nullable=True,
     )
+    current_source_detail: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     reason: Mapped[str] = mapped_column(Text, nullable=False)
 
@@ -448,6 +452,12 @@ class LeadUpdateRequest(Base):
     )
     manager: Mapped["User"] = relationship(                                                 # noqa: F821
         "User", foreign_keys=[manager_id], lazy="selectin",
+    )
+    proposed_source: Mapped["LeadSource | None"] = relationship(                             # noqa: F821
+        "LeadSource", foreign_keys=[proposed_source_id], lazy="selectin",
+    )
+    current_source: Mapped["LeadSource | None"] = relationship(                              # noqa: F821
+        "LeadSource", foreign_keys=[current_source_id], lazy="selectin",
     )
 
     def __repr__(self) -> str:

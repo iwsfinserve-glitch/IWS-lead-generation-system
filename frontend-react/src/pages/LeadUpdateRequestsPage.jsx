@@ -223,7 +223,15 @@ export default function LeadUpdateRequestsPage() {
                     <DiffRow
                       label="Source"
                       current={req.current_source_name || (req.current_source_id ? `Source #${req.current_source_id}` : null)}
-                      proposed={req.proposed_source_id ? `Source #${req.proposed_source_id}` : null}
+                      proposed={req.proposed_source_id ? (req.proposed_source_name || `Source #${req.proposed_source_id}`) : null}
+                    />
+                    <DiffRow
+                      label="Source detail"
+                      current={req.current_source_detail}
+                      proposed={
+                        req.proposed_source_detail
+                          ?? (req.proposed_source_id && req.current_source_detail ? '(removed)' : null)
+                      }
                     />
                   </div>
 
