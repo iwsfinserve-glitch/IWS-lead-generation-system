@@ -3,7 +3,8 @@ import { useAuth } from '../context/AuthContext';
 import Navbar from '../components/layout/Navbar';
 import MetricCard from '../components/common/MetricCard';
 import LeadCard from '../components/cards/LeadCard';
-import { getLeads, getLeadsSummary, getSources } from '../api/leadsApi';
+import { getLeadsSummary, getSources } from '../api/leadsApi';
+import useLeadPreview from '../hooks/useLeadPreview';
 import { getAppointments } from '../api/appointmentsApi';
 import { getTasks } from '../api/tasksApi';
 import { getUsers } from '../api/usersApi';
@@ -18,8 +19,6 @@ import { RoleBadge } from '../components/common/StatusBadge';
 function SalesRepDashboard() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [leads, setLeads]           = useState([]);
-  const [allLeads, setAllLeads]     = useState([]);
   const [summary, setSummary]       = useState({});
   const [sources, setSources]       = useState([]);
   const [reps, setReps]             = useState([]);
@@ -49,15 +48,12 @@ function SalesRepDashboard() {
 
   useEffect(() => {
     Promise.all([
-      getLeads({ assigned_rep_id: user.id, limit: 500 }),
       getLeadsSummary({ assigned_rep_id: user.id }).catch(() => ({})),
       getAppointments(),
       getTasks({ limit: 100 }),
       getSources().catch(() => []),
       getUsers().catch(() => []),
-    ]).then(([l, s, a, t, src, usersRes]) => {
-      setAllLeads(l);
-      setLeads(l.slice(0, 10));
+    ]).then(([s, a, t, src, usersRes]) => {
       setSummary(s);
       setAppts(a);
       setTasks(t);
@@ -77,26 +73,8 @@ function SalesRepDashboard() {
     { value: 'converted_to_investor', label: 'Converted' },
     { value: 'existing_investor', label: 'Existing Investor' },
   ];
-  const filteredLeads = allLeads.filter((l) => {
-    if (leadSearch.trim()) {
-      const t = leadSearch.toLowerCase();
-      if (!(
-        l.name.toLowerCase().includes(t) ||
-        (l.profession || '').toLowerCase().includes(t) ||
-        (l.source_name || '').toLowerCase().includes(t)
-      )) return false;
-    }
-    if (leadStatus && l.status !== leadStatus) return false;
-    if (leadSource && String(l.source_id) !== leadSource) return false;
-    if (leadRep) {
-      if (leadRep === 'unassigned') {
-        if (l.assigned_rep_id) return false;
-      } else if (String(l.assigned_rep_id) !== leadRep) {
-        return false;
-      }
-    }
-    return true;
-  });
+  // Filtered in the database; only the 10 leads shown are downloaded.
+  const leadPreview = useLeadPreview(user.id, { search: leadSearch, status: leadStatus, source: leadSource, rep: leadRep });
   const hasLeadFilters = leadSearch.trim() || leadStatus || leadSource || leadRep;
 
   const now = new Date().toISOString();
@@ -219,18 +197,18 @@ function SalesRepDashboard() {
           {reps.map((r) => <option key={r.id} value={String(r.id)}>{r.name}</option>)}
         </select>
         {hasLeadFilters && (
-          <button className="btn btn-ghost btn-sm" onClick={() => { setLeadSearch(''); setLeadStatus(''); setLeadSource(''); setLeadRep(''); }} id="dashboard-lead-clear">
+          <button className="btn btn-ghost btn-sm" onClick={() => updateParams({ search: '', status: '', source: '', rep: '' })} id="dashboard-lead-clear">
             <X size={13} /> Clear
           </button>
         )}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {filteredLeads.slice(0, 10).map((l) => <LeadCard key={l.id} lead={l} />)}
-        {filteredLeads.length === 0 && <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>{hasLeadFilters ? 'No leads match your filters.' : 'No leads assigned to you yet.'}</p>}
+        {leadPreview.items.map((l) => <LeadCard key={l.id} lead={l} />)}
+        {!leadPreview.loading && leadPreview.items.length === 0 && <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>{hasLeadFilters ? 'No leads match your filters.' : 'No leads assigned to you yet.'}</p>}
       </div>
-      {(hasLeadFilters ? filteredLeads.length : totalLeads) > 10 && (
+      {leadPreview.total > 10 && (
         <button className="btn btn-ghost btn-full" style={{ marginTop: 12 }} onClick={() => navigate('/leads')} id="dashboard-view-all-leads-btn">
-          View all {hasLeadFilters ? filteredLeads.length : totalLeads} leads
+          View all {leadPreview.total} leads
         </button>
       )}
 
@@ -243,8 +221,6 @@ function SalesRepDashboard() {
 function ManagerDashboard() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [leads, setLeads]           = useState([]);
-  const [allLeads, setAllLeads]     = useState([]);
   const [summary, setSummary]       = useState({});
   const [sources, setSources]       = useState([]);
   const [reps, setReps]             = useState([]);
@@ -286,15 +262,12 @@ function ManagerDashboard() {
 
   useEffect(() => {
     Promise.all([
-      getLeads({ assigned_rep_id: user.id, limit: 500 }),
       getLeadsSummary({ assigned_rep_id: user.id }).catch(() => ({})),
       getAppointments(),
       getTasks({ limit: 100 }),
       getUsers().then((u) => { setReps(u.filter(x => x.role === 'manager' || x.role === 'sales_rep')); return u.filter((x) => x.manager_id === user.id).length; }),
       getSources().catch(() => []),
-    ]).then(([l, s, a, t, ts, src]) => {
-      setAllLeads(l);
-      setLeads(l.slice(0, 10));
+    ]).then(([s, a, t, ts, src]) => {
       setSummary(s);
       setAppts(a);
       setTasks(t);
@@ -313,26 +286,8 @@ function ManagerDashboard() {
     { value: 'converted_to_investor', label: 'Converted' },
     { value: 'existing_investor', label: 'Existing Investor' },
   ];
-  const filteredLeads = allLeads.filter((l) => {
-    if (leadSearch.trim()) {
-      const t = leadSearch.toLowerCase();
-      if (!(
-        l.name.toLowerCase().includes(t) ||
-        (l.profession || '').toLowerCase().includes(t) ||
-        (l.source_name || '').toLowerCase().includes(t)
-      )) return false;
-    }
-    if (leadStatus && l.status !== leadStatus) return false;
-    if (leadSource && String(l.source_id) !== leadSource) return false;
-    if (leadRep) {
-      if (leadRep === 'unassigned') {
-        if (l.assigned_rep_id) return false;
-      } else if (String(l.assigned_rep_id) !== leadRep) {
-        return false;
-      }
-    }
-    return true;
-  });
+  // Filtered in the database; only the 10 leads shown are downloaded.
+  const leadPreview = useLeadPreview(user.id, { search: leadSearch, status: leadStatus, source: leadSource, rep: leadRep });
   const hasLeadFilters = leadSearch.trim() || leadStatus || leadSource || leadRep;
 
   const now = new Date().toISOString();
@@ -481,18 +436,18 @@ function ManagerDashboard() {
           {reps.map((r) => <option key={r.id} value={String(r.id)}>{r.name}</option>)}
         </select>
         {hasLeadFilters && (
-          <button className="btn btn-ghost btn-sm" onClick={() => { setLeadSearch(''); setLeadStatus(''); setLeadSource(''); setLeadRep(''); }} id="mgr-dashboard-lead-clear">
+          <button className="btn btn-ghost btn-sm" onClick={() => { setLocalSearch(''); updateParams({ search: '', status: '', source: '', rep: '' }); }} id="mgr-dashboard-lead-clear">
             <X size={13} /> Clear
           </button>
         )}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {filteredLeads.slice(0, 10).map((l) => <LeadCard key={l.id} lead={l} />)}
-        {filteredLeads.length === 0 && <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>{hasLeadFilters ? 'No leads match your filters.' : 'No leads assigned to you yet.'}</p>}
+        {leadPreview.items.map((l) => <LeadCard key={l.id} lead={l} />)}
+        {!leadPreview.loading && leadPreview.items.length === 0 && <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>{hasLeadFilters ? 'No leads match your filters.' : 'No leads assigned to you yet.'}</p>}
       </div>
-      {(hasLeadFilters ? filteredLeads.length : totalLeads) > 10 && (
+      {leadPreview.total > 10 && (
         <button className="btn btn-ghost btn-full" style={{ marginTop: 12 }} onClick={() => navigate('/leads')} id="mgr-dashboard-view-all-leads-btn">
-          View all {hasLeadFilters ? filteredLeads.length : totalLeads} leads
+          View all {leadPreview.total} leads
         </button>
       )}
 

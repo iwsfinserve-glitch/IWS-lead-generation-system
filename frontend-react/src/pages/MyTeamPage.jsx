@@ -4,7 +4,7 @@ import Navbar from '../components/layout/Navbar';
 import MetricCard from '../components/common/MetricCard';
 import { RoleBadge } from '../components/common/StatusBadge';
 import { getUsers } from '../api/usersApi';
-import { getLeads, getLeadsSummary } from '../api/leadsApi';
+import { getLeadsSummary } from '../api/leadsApi';
 import { CheckSquare, ChevronRight, Target, TrendingUp, Users } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -26,11 +26,12 @@ export default function MyTeamPage() {
         await Promise.all(
           direct.map(async (rep) => {
             try {
-              const leads = await getLeads({ assigned_rep_id: rep.id, limit: 1000 });
+              // Counts come from the database (no lead lists downloaded, and no 1,000-lead cap).
+              const s = await getLeadsSummary({ assigned_rep_id: rep.id });
               counts[rep.id] = {
-                total: leads.length,
-                active: leads.filter((l) => ['in_progress', 'potential'].includes(l.status)).length,
-                converted: leads.filter((l) => l.status === 'converted_to_investor').length,
+                total: s.total || 0,
+                active: (s.in_progress || 0) + (s.potential || 0),
+                converted: s.converted_to_investor || 0,
               };
             } catch {
               counts[rep.id] = { total: 0, active: 0, converted: 0 };
