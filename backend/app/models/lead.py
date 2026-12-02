@@ -84,6 +84,8 @@ class Lead(Base):
     source_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("lead_sources.id"), nullable=True,
     )
+    # Free text about the source, e.g. who referred the lead. Required for "Referral" and "Other".
+    source_detail: Mapped[str | None] = mapped_column(String(255), nullable=True)
     assigned_rep_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id"), nullable=True,
     )

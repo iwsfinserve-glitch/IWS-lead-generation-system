@@ -53,6 +53,19 @@ def _check_lead_write_access(lead: Lead, user: User) -> None:
             )
 
 
+# Sources whose leads must say more about where they came from (e.g. who referred them).
+SOURCES_NEEDING_DETAIL = {"referral", "other"}
+
+
+async def _check_source_detail(db: AsyncSession, source_id: int | None, detail: str | None) -> None:
+    if not source_id:
+        return
+    source = (await db.execute(select(LeadSource).where(LeadSource.id == source_id))).scalar_one_or_none()
+    if source and source.name.strip().lower() in SOURCES_NEEDING_DETAIL and not (detail and detail.strip()):
+        what = "who referred them" if source.name.strip().lower() == "referral" else "where the lead came from"
+        raise HTTPException(status_code=422, detail=f"Please add details for the '{source.name}' source: {what}.")
+
+
 @router.get("/", response_model=list[LeadRead])
 async def list_leads(
     status_filter: LeadStatus | None = Query(None, alias="status"),
@@ -158,6 +171,9 @@ async def create_lead(
         src = await db.execute(select(LeadSource).where(LeadSource.id == payload.source_id))
         if not src.scalar_one_or_none():
             raise HTTPException(status_code=404, detail="Source not found")
+    if payload.source_detail is not None:
+        payload.source_detail = payload.source_detail.strip() or None
+    await _check_source_detail(db, payload.source_id, payload.source_detail)
 
     dup_cond = build_duplicate_condition(payload.name, payload.email, payload.phone_number)
     if dup_cond is not None:
@@ -237,7 +253,7 @@ async def update_lead(
 
     # Sales reps can only change status and last_contact directly.
     # Sensitive contact fields require a LeadUpdateRequest (manager approval).
-    RESTRICTED_FIELDS = {"email", "phone_number", "address", "dob", "source_id"}
+    RESTRICTED_FIELDS = {"email", "phone_number", "address", "dob", "source_id", "source_detail"}
     if current_user.role.value == "sales_rep":
         blocked = RESTRICTED_FIELDS & set(update_data.keys())
         if blocked:
@@ -251,6 +267,14 @@ async def update_lead(
 
     old_status = lead.status
 
+    if "source_detail" in update_data and update_data["source_detail"] is not None:
+        update_data["source_detail"] = update_data["source_detail"].strip() or None
+    if "source_id" in update_data or "source_detail" in update_data:
+        await _check_source_detail(
+            db,
+            update_data.get("source_id", lead.source_id),
+            update_data.get("source_detail", lead.source_detail),
+        )
 
     # Auto-transition: if a manager/admin assigns an unassigned lead, move to in_progress.
     if (

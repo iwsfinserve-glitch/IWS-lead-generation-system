@@ -353,7 +353,7 @@ export default function LeadDetailsPage() {
             {[
               { icon: Mail, label: 'Email', value: lead.email },
               { icon: Phone, label: 'Phone', value: lead.phone_number },
-              { icon: User, label: 'Source', value: lead.source_name },
+              { icon: User, label: 'Source', value: lead.source_detail ? `${lead.source_name} (${lead.source_detail})` : lead.source_name },
               { icon: User, label: 'Assigned Rep', value: lead.assigned_rep_name || 'Unassigned' },
               { icon: Calendar, label: 'Last Contact', value: lead.last_contact || 'N/A' },
               { icon: MapPin, label: 'Address', value: lead.address || 'N/A' },
