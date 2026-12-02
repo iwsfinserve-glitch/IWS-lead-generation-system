@@ -162,6 +162,11 @@ class Task(Base):
     assigned_by: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id"), nullable=True,
     )
+    # The client/lead this task is about. Optional so personal tasks still work; SET NULL so deleting a
+    # lead never deletes the task history.
+    lead_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("leads.id", ondelete="SET NULL"), nullable=True, index=True,
+    )
 
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -212,6 +217,9 @@ class Task(Base):
     assigner: Mapped["User | None"] = relationship(                    # noqa: F821
         "User", back_populates="tasks_assigned",
         foreign_keys=[assigned_by], lazy="selectin",
+    )
+    lead: Mapped["Lead | None"] = relationship(                         # noqa: F821
+        "Lead", foreign_keys=[lead_id], lazy="selectin",
     )
 
     def __repr__(self) -> str:

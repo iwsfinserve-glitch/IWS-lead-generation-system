@@ -38,15 +38,14 @@ export default function CreateTaskModal({ leadId, onClose, onCreated }) {
     if (!form.lead_id) { toast.error('Lead is required'); return; }
     setSaving(true);
     try {
-      const selectedLead = leads.find(l => l.id === parseInt(form.lead_id));
-      const leadContext = selectedLead ? `[Lead: ${selectedLead.name}] ` : '';
       let endTime = null;
       if (form.due && form.due_time) {
         endTime = new Date(`${form.due}T${form.due_time}:00`).toISOString();
       }
 
       const payload = {
-        title:   leadContext + form.title.trim(),
+        title:   form.title.trim(),
+        lead_id: parseInt(form.lead_id, 10),
         notes:   form.notes.trim() || null,
         due:     form.due || null,
         end_time: endTime,

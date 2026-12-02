@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { Link } from 'react-router-dom';
 import { AlertCircle, Calendar, CheckCircle2, CheckSquare, Clock, Plus, User } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
 import Pagination from '../components/common/Pagination';
@@ -35,6 +36,11 @@ function TaskCard({ task, onComplete, onExtend, onApproveExt, onRejectExt, isMan
           ) : task.due ? (
             <span style={{display:'flex', gap:4, alignItems:'center'}}><Calendar size={14}/> Due: {task.due}</span>
           ) : null}
+          {task.lead_id && task.lead_name && (
+            <Link to={`/leads/${task.lead_id}`} style={{ fontWeight: 600, color: 'var(--primary-light)' }} id={`task-lead-${task.id}`}>
+              Client: {task.lead_name}
+            </Link>
+          )}
           {task.user_name  && <span style={{display:'flex', gap:4, alignItems:'center'}}><User size={14}/> {task.user_name}</span>}
           {task.assigned_by_name && <span style={{display:'flex', gap:4, alignItems:'center'}}><User size={14}/> Assigned by: {task.assigned_by_name}</span>}
         </div>

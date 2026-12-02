@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 class TaskCreate(BaseModel):
     user_id: int
     title: str = Field(..., min_length=1, max_length=500)
+    lead_id: int | None = None
     notes: str | None = None
     due: date | None = None
     end_time: datetime | None = None
@@ -37,6 +38,8 @@ class TaskRead(BaseModel):
     last_synced_at: datetime | None
     user_name: str | None = None
     assigned_by_name: str | None = None
+    lead_id: int | None = None
+    lead_name: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -58,6 +61,8 @@ class TaskRead(BaseModel):
             last_synced_at=task.last_synced_at,
             user_name=task.user.name if task.user else None,
             assigned_by_name=task.assigner.name if task.assigner else None,
+            lead_id=task.lead_id,
+            lead_name=task.lead.name if task.lead else None,
         )
 
 
@@ -79,6 +84,7 @@ class TaskUpdate(BaseModel):
 class TaskSelfCreate(BaseModel):
     """Schema for reps creating tasks assigned to themselves."""
     title: str = Field(..., min_length=1, max_length=500)
+    lead_id: int | None = None
     notes: str | None = None
     due: date | None = None
     end_time: datetime | None = None

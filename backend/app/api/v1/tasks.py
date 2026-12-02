@@ -9,12 +9,23 @@ from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
-from app.db.base import User, Task
+from app.db.base import User, Task, Lead
 from app.schemas.task import TaskCreate, TaskRead, TaskUpdate, TaskSelfCreate
 from app.api.dependencies import get_current_user, require_roles
 from app.services.google_sync import sync_task_to_google, delete_google_task
 
 router = APIRouter(prefix="/tasks", tags=["Tasks"])
+
+
+async def _check_task_lead(db: AsyncSession, lead_id: int | None, current_user: User) -> None:
+    """A task may point at a lead only if the lead exists and, for sales reps, is assigned to them."""
+    if lead_id is None:
+        return
+    lead = (await db.execute(select(Lead).where(Lead.id == lead_id))).scalar_one_or_none()
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    if current_user.is_sales_rep and lead.assigned_rep_id != current_user.id:
+        raise HTTPException(status_code=403, detail="You can only add tasks for leads assigned to you")
 
 
 async def _create_task_record(
@@ -28,11 +39,13 @@ async def _create_task_record(
     background_tasks: BackgroundTasks,
     db: AsyncSession,
     current_user: User,
+    lead_id: int | None = None,
 ) -> TaskRead:
     """Shared helper that creates a Task record and optionally syncs to Google."""
     task = Task(
         user_id=user_id,
         assigned_by=assigned_by,
+        lead_id=lead_id,
         title=title,
         notes=notes,
         due=due,
@@ -53,10 +66,12 @@ async def list_tasks(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
     user_id: int | None = Query(None),
+    lead_id: int | None = Query(None),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """List tasks. When user_id is not provided, users see only tasks created by or assigned to them."""
+    """List tasks. When user_id is not provided, users see only tasks created by or assigned to them.
+    lead_id narrows the list to one client's tasks, within the same visibility rules."""
     query = select(Task)
     if current_user.is_sales_rep:
         query = query.where(Task.user_id == current_user.id)
@@ -64,6 +79,8 @@ async def list_tasks(
         query = query.where(Task.user_id == user_id)
     else:
         query = query.where(or_(Task.user_id == current_user.id, Task.assigned_by == current_user.id))
+    if lead_id is not None:
+        query = query.where(Task.lead_id == lead_id)
     query = query.order_by(Task.assigned_on.desc()).offset(skip).limit(limit)
     result = await db.execute(query)
     return [TaskRead.from_orm_task(t) for t in result.scalars().all()]
@@ -89,9 +106,11 @@ async def create_task(
         if payload.user_id != current_user.id and target_user.manager_id != current_user.id:
             raise HTTPException(status_code=403, detail="Managers can only assign tasks to their direct reports")
 
+    await _check_task_lead(db, payload.lead_id, current_user)
     return await _create_task_record(
         user_id=payload.user_id,
         assigned_by=current_user.id,
+        lead_id=payload.lead_id,
         title=payload.title,
         notes=payload.notes,
         due=payload.due,
@@ -110,9 +129,11 @@ async def create_self_task(
     current_user: User = Depends(get_current_user),
 ):
     """Create a task assigned to the current user (self-assignment)."""
+    await _check_task_lead(db, payload.lead_id, current_user)
     return await _create_task_record(
         user_id=current_user.id,
         assigned_by=current_user.id,
+        lead_id=payload.lead_id,
         title=payload.title,
         notes=payload.notes,
         due=payload.due,
