@@ -1,0 +1,59 @@
+# Runs the backend tests and the frontend lint + build on every push and pull request.
+# Uses only made-up settings and an in-memory SQLite database: no real keys, no real data,
+# and nothing is deployed.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Dummy values: the tests never contact Gemini, Google, WhatsApp or a real database.
+      DATABASE_URL: "sqlite+aiosqlite:///:memory:"
+      SECRET_KEY: ci-only-not-a-real-secret-key-0123456789
+      RERA_SCRAPER_API_KEY: ci-only
+      SEO_WEB_API_KEY: ci-only
+      GEMINI_API_KEY: ci-dummy-not-a-real-key
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"   # same as backend/Dockerfile
+          cache: pip
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+      - run: pip install -r requirements-dev.txt
+      - run: python -m pytest -q
+
+  frontend:
+    name: Frontend lint and build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend-react
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend-react/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
