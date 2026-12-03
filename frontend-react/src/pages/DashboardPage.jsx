@@ -6,7 +6,7 @@ import LeadCard from '../components/cards/LeadCard';
 import { getLeadsSummary, getSources } from '../api/leadsApi';
 import useLeadPreview from '../hooks/useLeadPreview';
 import { getAppointments } from '../api/appointmentsApi';
-import { getTasks } from '../api/tasksApi';
+import { getTasksPage } from '../api/tasksApi';
 import { getUsers } from '../api/usersApi';
 import { Users, Target, CheckSquare, TrendingUp, Plus, ChevronRight, Search, X } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -50,7 +50,7 @@ function SalesRepDashboard() {
     Promise.all([
       getLeadsSummary({ assigned_rep_id: user.id }).catch(() => ({})),
       getAppointments(),
-      getTasks({ limit: 100 }),
+      getTasksPage({ status: 'needsAction', limit: 5 }).then((p) => p.items),
       getSources().catch(() => []),
       getUsers().catch(() => []),
     ]).then(([s, a, t, src, usersRes]) => {
@@ -79,7 +79,7 @@ function SalesRepDashboard() {
 
   const now = new Date().toISOString();
   const upcoming = appointments.filter((a) => a.start_time >= now).sort((a, b) => a.start_time.localeCompare(b.start_time)).slice(0, 5);
-  const pending  = tasks.filter((t) => t.status === 'needsAction').slice(0, 5);
+  const pending  = tasks; // the server sends only the next 5 pending tasks
   const totalLeads = summary.total || 0;
   const potential  = summary.potential || 0;
   const nonPotential = summary.non_potential || 0;
@@ -264,7 +264,7 @@ function ManagerDashboard() {
     Promise.all([
       getLeadsSummary({ assigned_rep_id: user.id }).catch(() => ({})),
       getAppointments(),
-      getTasks({ limit: 100 }),
+      getTasksPage({ status: 'needsAction', limit: 5 }).then((p) => p.items),
       getUsers().then((u) => { setReps(u.filter(x => x.role === 'manager' || x.role === 'sales_rep')); return u.filter((x) => x.manager_id === user.id).length; }),
       getSources().catch(() => []),
     ]).then(([s, a, t, ts, src]) => {
@@ -292,7 +292,7 @@ function ManagerDashboard() {
 
   const now = new Date().toISOString();
   const upcoming  = appointments.filter((a) => a.start_time >= now).sort((a, b) => a.start_time.localeCompare(b.start_time)).slice(0, 5);
-  const pending   = tasks.filter((t) => t.status === 'needsAction').slice(0, 5);
+  const pending   = tasks; // the server sends only the next 5 pending tasks
   const totalLeads = summary.total || 0;
   const potential = summary.potential || 0;
   const nonPotential = summary.non_potential || 0;
