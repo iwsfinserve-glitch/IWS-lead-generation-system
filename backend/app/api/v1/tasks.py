@@ -206,6 +206,13 @@ async def update_task(
         task.cancel_reason = cancel_reason
         task.completed_at = None
     elif new_status == "needsAction" and old_status == "cancelled":
+        # Same rule as cancelling: a manager-assigned task is reopened by the manager.
+        if (current_user.is_sales_rep and task.assigned_by is not None
+                and task.assigned_by != current_user.id):
+            raise HTTPException(
+                status_code=403,
+                detail="This task was assigned by your manager. Ask them to reopen it.",
+            )
         task.cancelled_at = None
         task.cancel_reason = None
 

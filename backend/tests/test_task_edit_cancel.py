@@ -6,7 +6,7 @@ Covers:
 - a rep cannot link someone else's lead when editing
 - cancelling needs a reason; the reason and time are kept; the task leaves the pending list order
 - a rep cannot cancel a task their manager assigned; a manager can
-- re-opening a cancelled task clears the cancellation
+- re-opening a cancelled task clears the cancellation; a rep cannot reopen a manager-assigned one
 - a rep still cannot move the due date of a manager-assigned task
 """
 
@@ -109,3 +109,17 @@ class TestCancelTask:
         res = await client.patch(f"/api/v1/tasks/{task['id']}", headers=h, json={"status": "needsAction"})
         assert res.status_code == 200
         assert res.json()["cancel_reason"] is None and res.json()["cancelled_at"] is None
+
+    async def test_rep_cannot_reopen_manager_cancelled_task(self, client, manager_token, sales_rep_token, sales_rep_user, team):
+        task = (await client.post("/api/v1/tasks/", headers=auth_headers(manager_token), json={
+            "user_id": sales_rep_user.id, "title": "From manager"})).json()
+        res = await client.patch(f"/api/v1/tasks/{task['id']}", headers=auth_headers(manager_token),
+                                 json={"status": "cancelled", "cancel_reason": "Client moved away"})
+        assert res.status_code == 200, res.text
+        res = await client.patch(f"/api/v1/tasks/{task['id']}", headers=auth_headers(sales_rep_token),
+                                 json={"status": "needsAction"})
+        assert res.status_code == 403
+        res = await client.patch(f"/api/v1/tasks/{task['id']}", headers=auth_headers(manager_token),
+                                 json={"status": "needsAction"})
+        assert res.status_code == 200, res.text
+        assert res.json()["status"] == "needsAction" and res.json()["cancel_reason"] is None

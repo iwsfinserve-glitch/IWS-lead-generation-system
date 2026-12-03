@@ -14,7 +14,7 @@ import toast from 'react-hot-toast';
 const PAGE_SIZE = 15;
 const PRIORITY_LABEL = { high: 'High', medium: 'Medium', low: 'Low' };
 
-function TaskCard({ task, onComplete, onExtend, onEdit, onCancel, isManagerOrAdmin, isSelf, currentUserId }) {
+function TaskCard({ task, onComplete, onExtend, onEdit, onCancel, onReopen, isManagerOrAdmin, isSelf, currentUserId }) {
   const isPending   = task.status === 'needsAction';
   const isCompleted = task.status === 'completed';
   const isCancelled = task.status === 'cancelled';
@@ -83,6 +83,11 @@ function TaskCard({ task, onComplete, onExtend, onEdit, onCancel, isManagerOrAdm
         {isPending && canEdit && canCancel && (
           <button className="btn btn-ghost btn-sm" onClick={() => onCancel(task)} id={`task-cancel-${task.id}`}>
             Cancel
+          </button>
+        )}
+        {isCancelled && canEdit && canCancel && (
+          <button className="btn btn-ghost btn-sm" onClick={() => onReopen(task)} id={`task-reopen-${task.id}`}>
+            Reopen
           </button>
         )}
         {isPending && !isSelf && isManagerOrAdmin && (
@@ -160,6 +165,18 @@ export default function TasksPage() {
       toast.success('Task completed!');
       fetchAll();
     } catch { toast.error('Failed to update task'); }
+  };
+
+  // Puts a cancelled task back in Pending (the server clears the cancel date and reason).
+  const handleReopen = async (task) => {
+    if (!window.confirm(`Reopen "${task.title}"? It will move back to Pending.`)) return;
+    try {
+      await updateTask(task.id, { status: 'needsAction' });
+      toast.success('Task reopened');
+      fetchAll();
+    } catch (err) {
+      toast.error(err.response?.data?.detail || 'Failed to reopen task');
+    }
   };
 
   const handleExtRequest = (task) => setExtTask(task);
@@ -260,6 +277,7 @@ export default function TasksPage() {
                   onExtend={handleExtRequest}
                   onEdit={setEditTask}
                   onCancel={setCancelTask}
+                  onReopen={handleReopen}
                 />
               ))}
             </div>
