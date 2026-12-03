@@ -20,10 +20,12 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 
 from app.core.config import settings
 from app.core.security import hash_password
 from app.db.base import Base, User, LeadSource, Lead, LeadTimeline, Appointment, Task
+from app.db.bootstrap import STANDARD_SOURCES
 from app.models.ai_insight import LeadAIInsight
 from app.models.enums import UserRole, LeadStatus, AppointmentMode
 
@@ -39,7 +41,8 @@ def _future(days: int = 0, hours: int = 0) -> datetime:
 
 
 async def seed():
-    print(f"Connecting to: {settings.DATABASE_URL}")
+    # Never print the database password (this output can end up in deploy logs).
+    print(f"Connecting to: {make_url(settings.DATABASE_URL).render_as_string(hide_password=True)}")
     engine = create_async_engine(settings.DATABASE_URL, echo=False)
     factory = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
@@ -110,9 +113,11 @@ async def seed():
             LeadSource(name="Website Enquiry", priority="medium"),
             LeadSource(name="LinkedIn Outreach", priority="low"),
         ]
-        db.add_all(sources)
+        # Plus the standard sources the app expects (Referral and Other need a detail), as a new database has.
+        standard_sources = [LeadSource(name=n, priority="medium") for n in STANDARD_SOURCES]
+        db.add_all(sources + standard_sources)
         await db.flush()
-        print(f"✅ Lead Sources created: {[s.name for s in sources]}")
+        print(f"✅ Lead Sources created: {[s.name for s in sources + standard_sources]}")
 
         src_client_ref, src_seminar, src_corporate, src_partner_ref, src_web, src_linkedin = sources
 
@@ -634,7 +639,7 @@ async def seed():
         print("🎉  DEMO SEED COMPLETE — Summary")
         print("=" * 60)
         print(f"   Users:          5  (1 admin, 1 manager, 3 sales reps)")
-        print(f"   Lead Sources:   6")
+        print(f"   Lead Sources:  {len(sources) + len(standard_sources)}  (6 demo + {len(standard_sources)} standard)")
         print(f"   Leads:         12  (3 new, 3 in_progress, 2 potential, 2 converted, 2 non_potential)")
         print(f"   Timeline:      {len(timeline_entries)}  audit trail entries")
         print(f"   Appointments:   {len(appointments)}  (5 upcoming, 2 past)")

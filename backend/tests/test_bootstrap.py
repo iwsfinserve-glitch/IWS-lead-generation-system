@@ -26,9 +26,12 @@ def test_empty_database_is_created_and_stamped(tmp_path, monkeypatch):
     tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     version = con.execute("SELECT version_num FROM alembic_version").fetchone()[0]
     task_cols = {r[1] for r in con.execute("PRAGMA table_info(tasks)")}
+    sources = {r[0] for r in con.execute("SELECT name FROM lead_sources")}
     con.close()
 
     head = ScriptDirectory.from_config(Config(str(bootstrap.ALEMBIC_INI))).get_current_head()
     assert {"users", "leads", "tasks", "lead_sources", "alembic_version"} <= tables
     assert version == head
     assert {"lead_id", "priority", "cancel_reason"} <= task_cols
+    # the standard sources the skipped migrations would have added
+    assert set(bootstrap.STANDARD_SOURCES) <= sources

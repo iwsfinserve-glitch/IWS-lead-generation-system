@@ -6,8 +6,9 @@ empty and later migrations alter tables that were originally created by Base.met
 `alembic upgrade head` fails on an empty database (e.g. a new staging or disaster-recovery database).
 
 What it does:
-- Empty database (no tables and no alembic_version): create every table from the models, then record the
-  current migration head with `alembic stamp head`, so future migrations apply normally.
+- Empty database (no tables and no alembic_version): create every table from the models, add the standard
+  lead sources (which the skipped migrations would otherwise have added), then record the current
+  migration head with `alembic stamp head`, so future migrations apply normally.
 - Any other database: `alembic upgrade head`, exactly as before.
 """
 
@@ -18,7 +19,7 @@ from pathlib import Path
 
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.core.config import settings
@@ -37,11 +38,24 @@ async def _existing_tables() -> set[str]:
         await engine.dispose()
 
 
+# Same list as migration k6l7m8n9o0p1 (Referral and Other need a detail in the app).
+STANDARD_SOURCES = ("Website", "Referral", "Walk-in", "Phone Enquiry", "Social Media", "Other")
+
+
 async def _create_all() -> None:
     engine = create_async_engine(settings.DATABASE_URL)
     try:
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            for name in STANDARD_SOURCES:
+                await conn.execute(
+                    text(
+                        "INSERT INTO lead_sources (name, priority, created_at) "
+                        "SELECT CAST(:name AS VARCHAR), 'medium', CURRENT_TIMESTAMP "
+                        "WHERE NOT EXISTS (SELECT 1 FROM lead_sources WHERE lower(name) = lower(CAST(:name AS VARCHAR)))"
+                    ),
+                    {"name": name},
+                )
     finally:
         await engine.dispose()
 
