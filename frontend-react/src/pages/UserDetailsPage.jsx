@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Calendar, CheckSquare, Edit, Target, Trash2 } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
 import { getUser, deleteUser, getMe } from '../api/usersApi';
-import { getLeads, getLeadsSummary } from '../api/leadsApi';
+import { getLeadsPage, getLeadsSummary } from '../api/leadsApi';
 import { getTasks, deleteTask } from '../api/tasksApi';
 import { getAppointments, deleteAppointment } from '../api/appointmentsApi';
 import { RoleBadge } from '../components/common/StatusBadge';
@@ -12,12 +12,16 @@ import ManageUserModal from '../components/modals/ManageUserModal';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 
+const LEADS_PAGE = 20;
+
 export default function UserDetailsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user: currentUser, isAdmin } = useAuth();
   const [user, setUser] = useState(null);
   const [leads, setLeads] = useState([]);
+  const [leadsTotal, setLeadsTotal] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [leadSummary, setLeadSummary] = useState({});
   const [tasks, setTasks] = useState([]);
   const [appts, setAppts] = useState([]);
@@ -36,13 +40,15 @@ export default function UserDetailsPage() {
       const userPromise = isOwnProfile ? getMe() : getUser(id);
       const [u, l, ls, t, a] = await Promise.all([
         userPromise,
-        getLeads({ assigned_rep_id: id, limit: 200 }),
+        // One page of their leads (newest first); more load on request instead of 200 up front.
+        getLeadsPage({ assigned_rep_id: id, sort: 'created', limit: LEADS_PAGE }),
         getLeadsSummary({ assigned_rep_id: id }).catch(() => ({})),
         getTasks({ assigned_to_id: id, limit: 200 }),
         getAppointments({ user_id: id }),
       ]);
       setUser(u);
-      setLeads(l);
+      setLeads(l.items);
+      setLeadsTotal(l.total);
       setLeadSummary(ls);
       setTasks(t);
       setAppts(a);
@@ -51,6 +57,16 @@ export default function UserDetailsPage() {
   };
 
   useEffect(() => { fetchAll(); }, [id]);
+
+  const loadMoreLeads = async () => {
+    setLoadingMore(true);
+    try {
+      const page = await getLeadsPage({ assigned_rep_id: id, sort: 'created', limit: LEADS_PAGE, skip: leads.length });
+      setLeads((prev) => [...prev, ...page.items.filter((l) => !prev.some((p) => p.id === l.id))]);
+      setLeadsTotal(page.total);
+    } catch { toast.error('Failed to load more leads'); }
+    finally { setLoadingMore(false); }
+  };
 
   const handleDelete = async () => {
     try {
@@ -100,7 +116,7 @@ export default function UserDetailsPage() {
   const doneTasks = tasks.filter((t) => t.status === 'completed').length;
 
   const TABS = [
-    { key: 'leads', label: `Leads (${leadSummary.total || leads.length})` },
+    { key: 'leads', label: `Leads (${leadSummary.total || leadsTotal})` },
     { key: 'tasks', label: `Tasks (${tasks.length})` },
     { key: 'appts', label: `Appointments (${appts.length})` },
   ];
@@ -126,7 +142,7 @@ export default function UserDetailsPage() {
             <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
               <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Email: {user.email || user.username}</div>
               {user.phone_number && <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Phone: {user.phone_number}</div>}
-              <br /><div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{leadSummary.total || leads.length} leads · {pendingTasks} pending tasks · {doneTasks} tasks done</div>
+              <br /><div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>{leadSummary.total || leadsTotal} leads · {pendingTasks} pending tasks · {doneTasks} tasks done</div>
             </div>
           </div>
           {isAdmin && (
@@ -170,6 +186,11 @@ export default function UserDetailsPage() {
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {leads.map((l) => <LeadCard key={l.id} lead={l} />)}
+              {leads.length < leadsTotal && (
+                <button className="btn btn-ghost btn-full" onClick={loadMoreLeads} disabled={loadingMore} id="user-leads-load-more">
+                  {loadingMore ? 'Loading…' : `Show more (${leads.length} of ${leadsTotal})`}
+                </button>
+              )}
             </div>
           )
         )}
