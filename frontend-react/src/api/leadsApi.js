@@ -3,6 +3,10 @@ import api from './axiosInstance';
 export const getLeads = (params = {}) =>
   api.get('/leads/', { params }).then((r) => r.data);
 
+// One page of leads plus the total that match (server-side filters, sort and paging).
+export const getLeadsPage = (params = {}) =>
+  api.get('/leads/page', { params }).then((r) => r.data);
+
 export const getLead = (id) =>
   api.get(`/leads/${id}`).then((r) => r.data);
 

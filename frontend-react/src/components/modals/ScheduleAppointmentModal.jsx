@@ -1,13 +1,12 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import Modal from '../common/Modal';
-import { getLeads } from '../../api/leadsApi';
+import LeadSearchSelect from '../common/LeadSearchSelect';
 import { createAppointment } from '../../api/appointmentsApi';
 import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
 
 export default function ScheduleAppointmentModal({ leadId, onClose, onCreated }) {
   const { user } = useAuth();
-  const [leads, setLeads]   = useState([]);
   const [form, setForm] = useState({
     lead_id: leadId || '',
     title: '',
@@ -19,12 +18,6 @@ export default function ScheduleAppointmentModal({ leadId, onClose, onCreated })
     note: '',
   });
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (!leadId && user?.id) {
-      getLeads({ assigned_rep_id: user.id, limit: 500 }).then(setLeads).catch(() => {});
-    }
-  }, [leadId, user?.id]);
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -64,11 +57,9 @@ export default function ScheduleAppointmentModal({ leadId, onClose, onCreated })
       <form onSubmit={handleSubmit} id="schedule-appointment-form">
         {!leadId && (
           <div className="form-group">
-            <label className="form-label">Lead *</label>
-            <select className="form-select" value={form.lead_id} onChange={(e) => set('lead_id', e.target.value)} id="appt-lead-select">
-              <option value="">Select lead…</option>
-              {leads.map((l) => <option key={l.id} value={l.id}>{l.name} (ID: {l.id})</option>)}
-            </select>
+            <label className="form-label" htmlFor="appt-lead-search">Lead *</label>
+            <LeadSearchSelect id="appt-lead-search" value={form.lead_id} assignedRepId={user?.id}
+              onChange={(id) => set('lead_id', id)} />
           </div>
         )}
         <div className="form-group">

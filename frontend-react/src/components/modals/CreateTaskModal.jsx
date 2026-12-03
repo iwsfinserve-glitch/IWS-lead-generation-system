@@ -1,14 +1,13 @@
 import { useState, useEffect } from 'react';
 import Modal from '../common/Modal';
-import { getLeads } from '../../api/leadsApi';
-import { getUsers } from '../../api/usersApi';
+import LeadSearchSelect from '../common/LeadSearchSelect';
+import { getTransferTargets } from '../../api/usersApi';
 import { createTask } from '../../api/tasksApi';
 import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
 
 export default function CreateTaskModal({ leadId, onClose, onCreated }) {
   const { isManagerOrAdmin, user } = useAuth();
-  const [leads, setLeads] = useState([]);
   const [reps, setReps]   = useState([]);
   const [form, setForm] = useState({
     lead_id: leadId || '',
@@ -17,18 +16,20 @@ export default function CreateTaskModal({ leadId, onClose, onCreated }) {
     due: '',
     due_time: '',
     assigned_to_id: '',
+    priority: 'medium',
   });
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (!leadId && user?.id) {
-      const repId = (isManagerOrAdmin && form.assigned_to_id) ? parseInt(form.assigned_to_id) : user.id;
-      getLeads({ assigned_rep_id: repId, limit: 500 }).then(setLeads).catch(() => {});
-    }
+    // Only people the server lets you assign to: a manager's direct reports, or for an admin everyone
+    // except other admins (same rule as lead transfers).
     if (isManagerOrAdmin) {
-      getUsers().then((u) => setReps(u.filter((x) => x.role === 'sales_rep'))).catch(() => {});
+      getTransferTargets().then(setReps).catch(() => toast.error('Could not load your team list'));
     }
-  }, [leadId, isManagerOrAdmin, user?.id, form.assigned_to_id]);
+  }, [isManagerOrAdmin]);
+
+  // Lead search is limited to the leads of the person the task is for (the chosen rep, or yourself).
+  const leadOwnerId = (isManagerOrAdmin && form.assigned_to_id) ? parseInt(form.assigned_to_id, 10) : user?.id;
 
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -38,25 +39,20 @@ export default function CreateTaskModal({ leadId, onClose, onCreated }) {
     if (!form.lead_id) { toast.error('Lead is required'); return; }
     setSaving(true);
     try {
-      const selectedLead = leads.find(l => l.id === parseInt(form.lead_id));
-      const leadContext = selectedLead ? `[Lead: ${selectedLead.name}] ` : '';
       let endTime = null;
       if (form.due && form.due_time) {
         endTime = new Date(`${form.due}T${form.due_time}:00`).toISOString();
       }
 
       const payload = {
-        title:   leadContext + form.title.trim(),
+        title:   form.title.trim(),
+        lead_id: parseInt(form.lead_id, 10),
+        priority: form.priority,
         notes:   form.notes.trim() || null,
         due:     form.due || null,
         end_time: endTime,
-        user_id: form.assigned_to_id ? parseInt(form.assigned_to_id) : (isManagerOrAdmin ? null : user?.id),
+        user_id: form.assigned_to_id ? parseInt(form.assigned_to_id, 10) : user?.id,
       };
-      if (isManagerOrAdmin && !payload.user_id) {
-          toast.error("Please assign the task to a user.");
-          setSaving(false);
-          return;
-      }
       await createTask(payload);
       onCreated?.();
     } catch (err) {
@@ -71,11 +67,9 @@ export default function CreateTaskModal({ leadId, onClose, onCreated }) {
       <form onSubmit={handleSubmit} id="create-task-form">
         {!leadId && (
           <div className="form-group">
-            <label className="form-label">Lead *</label>
-            <select className="form-select" value={form.lead_id} onChange={(e) => set('lead_id', e.target.value)} id="task-lead-select">
-              <option value="">Select lead…</option>
-              {leads.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-            </select>
+            <label className="form-label" htmlFor="task-lead-search">Lead *</label>
+            <LeadSearchSelect id="task-lead-search" value={form.lead_id} assignedRepId={leadOwnerId}
+              onChange={(id) => set('lead_id', id)} />
           </div>
         )}
         <div className="form-group">
@@ -95,11 +89,20 @@ export default function CreateTaskModal({ leadId, onClose, onCreated }) {
               onChange={(e) => set('due_time', e.target.value)} id="task-due-time" />
           </div>
         </div>
-        {isManagerOrAdmin && reps.length > 0 && (
+        <div className="form-group">
+          <label className="form-label" htmlFor="task-priority">Priority</label>
+          <select className="form-select" value={form.priority} onChange={(e) => set('priority', e.target.value)} id="task-priority">
+            <option value="high">High</option>
+            <option value="medium">Medium</option>
+            <option value="low">Low</option>
+          </select>
+        </div>
+        {isManagerOrAdmin && (
           <div className="form-group">
             <label className="form-label">Assign To</label>
-            <select className="form-select" value={form.assigned_to_id} onChange={(e) => set('assigned_to_id', e.target.value)} id="task-assignee-select">
-              <option value="">Unassigned (self-assign)</option>
+            <select className="form-select" value={form.assigned_to_id}
+              onChange={(e) => setForm((f) => ({ ...f, assigned_to_id: e.target.value, lead_id: leadId || '' }))} id="task-assignee-select">
+              <option value="">Myself</option>
               {reps.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
           </div>

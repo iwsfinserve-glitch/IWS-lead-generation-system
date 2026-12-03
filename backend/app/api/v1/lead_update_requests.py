@@ -23,6 +23,7 @@ from app.schemas.lead_update_request import (
     LeadUpdateRequestUpdate,
 )
 from app.api.dependencies import get_current_user
+from app.api.v1.leads import _check_source_detail
 from app.services.notification_service import create_notification
 
 router = APIRouter(prefix="/lead-update-requests", tags=["Lead Update Requests"])
@@ -60,6 +61,14 @@ async def create_lead_update_request(
             detail="You don't have a manager assigned. Ask an admin to link your account to a manager before submitting update requests.",
         )
 
+    if payload.proposed_source_detail is not None:
+        payload.proposed_source_detail = payload.proposed_source_detail.strip() or None
+    # A source "change" to the lead's current source is no change at all.
+    if payload.proposed_source_id == lead.source_id:
+        payload.proposed_source_id = None
+    if payload.proposed_source_id is None and payload.proposed_source_detail == lead.source_detail:
+        payload.proposed_source_detail = None
+
     # At least one proposed field must be provided
     proposed_fields = {
         "email": payload.proposed_email,
@@ -67,11 +76,12 @@ async def create_lead_update_request(
         "address": payload.proposed_address,
         "dob": payload.proposed_dob,
         "source_id": payload.proposed_source_id,
+        "source_detail": payload.proposed_source_detail,
     }
     if all(v is None for v in proposed_fields.values()):
         raise HTTPException(
             status_code=422,
-            detail="At least one field to update must be provided (email, phone, address, dob, or source)",
+            detail="At least one field to update must be provided (email, phone, address, dob, source or source detail)",
         )
 
     # Validate proposed source exists if provided
@@ -79,6 +89,8 @@ async def create_lead_update_request(
         src_res = await db.execute(select(LeadSource).where(LeadSource.id == payload.proposed_source_id))
         if not src_res.scalar_one_or_none():
             raise HTTPException(status_code=404, detail="Proposed source not found")
+        # A new source takes the proposed detail as-is, so Referral / Other must come with one.
+        await _check_source_detail(db, payload.proposed_source_id, payload.proposed_source_detail)
 
     # Block duplicate pending requests for the same lead
     existing = await db.execute(
@@ -103,12 +115,14 @@ async def create_lead_update_request(
         proposed_address=payload.proposed_address,
         proposed_dob=payload.proposed_dob,
         proposed_source_id=payload.proposed_source_id,
+        proposed_source_detail=payload.proposed_source_detail,
         # Current snapshot
         current_email=lead.email,
         current_phone=lead.phone_number,
         current_address=lead.address,
         current_dob=lead.dob,
         current_source_id=lead.source_id,
+        current_source_detail=lead.source_detail,
         reason=payload.reason,
     )
     db.add(req)
@@ -220,6 +234,13 @@ async def update_lead_update_request(
             if req.proposed_source_id is not None:
                 diff["source_id"] = {"from": lead.source_id, "to": req.proposed_source_id}
                 lead.source_id = req.proposed_source_id
+                # The detail belongs to the source: a new source takes the proposed detail (None clears it).
+                if req.proposed_source_detail != lead.source_detail:
+                    diff["source_detail"] = {"from": lead.source_detail, "to": req.proposed_source_detail}
+                lead.source_detail = req.proposed_source_detail
+            elif req.proposed_source_detail is not None:
+                diff["source_detail"] = {"from": lead.source_detail, "to": req.proposed_source_detail}
+                lead.source_detail = req.proposed_source_detail
 
             # Write a timeline entry recording the approved changes
             db.add(LeadTimeline(

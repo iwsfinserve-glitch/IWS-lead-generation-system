@@ -19,18 +19,27 @@ export default function LeadUpdateRequestModal({ lead, onClose, onSubmitted }) {
   const [address,  setAddress]  = useState('');
   const [dob,      setDob]      = useState('');
   const [sourceId, setSourceId] = useState('');
+  const [sourceDetail, setSourceDetail] = useState('');
   const [reason,   setReason]   = useState('');
 
   useEffect(() => {
     getSources().then(setSources).catch(() => {});
   }, []);
 
+  // Referral / Other need a detail (who referred them / where they came from), as when creating a lead.
+  const sourceChanged = !!sourceId && parseInt(sourceId) !== lead.source_id;
+  const effectiveSource = sources.find((s) => s.id === (sourceChanged ? parseInt(sourceId) : lead.source_id));
+  const detailKind = effectiveSource ? effectiveSource.name.trim().toLowerCase() : '';
+  const needsDetail = detailKind === 'referral' || detailKind === 'other';
+  const detailChanged = !!sourceDetail.trim() && sourceDetail.trim() !== (lead.source_detail || '');
+  const showDetail = needsDetail || !!sourceDetail || (!sourceChanged && !!lead.source_detail);
+
   const hasChanges = () => {
     if (email.trim()   && email.trim()   !== (lead.email || ''))           return true;
     if (phone.trim()   && phone.trim()   !== (lead.phone_number || ''))    return true;
     if (address.trim() && address.trim() !== (lead.address || ''))         return true;
     if (dob            && dob            !== (lead.dob || ''))              return true;
-    if (sourceId       && parseInt(sourceId) !== lead.source_id)           return true;
+    if (sourceChanged || detailChanged)                                   return true;
     return false;
   };
 
@@ -43,13 +52,23 @@ export default function LeadUpdateRequestModal({ lead, onClose, onSubmitted }) {
       toast.error('Please provide a reason for this update request.');
       return;
     }
+    if (sourceChanged && needsDetail && !sourceDetail.trim()) {
+      toast.error(detailKind === 'referral' ? 'Please say who referred this lead' : 'Please say where this lead came from');
+      return;
+    }
 
     const payload = { lead_id: lead.id, reason: reason.trim() };
     if (email.trim()   && email.trim()   !== (lead.email || ''))        payload.proposed_email   = email.trim();
     if (phone.trim()   && phone.trim()   !== (lead.phone_number || '')) payload.proposed_phone   = phone.trim();
     if (address.trim() && address.trim() !== (lead.address || ''))      payload.proposed_address = address.trim();
     if (dob            && dob            !== (lead.dob || ''))           payload.proposed_dob     = dob;
-    if (sourceId       && parseInt(sourceId) !== lead.source_id)        payload.proposed_source_id = parseInt(sourceId);
+    if (sourceChanged) {
+      // A new source takes this detail (left blank, the old detail is removed).
+      payload.proposed_source_id = parseInt(sourceId);
+      if (sourceDetail.trim()) payload.proposed_source_detail = sourceDetail.trim();
+    } else if (detailChanged) {
+      payload.proposed_source_detail = sourceDetail.trim();
+    }
 
     setSubmitting(true);
     try {
@@ -181,6 +200,33 @@ export default function LeadUpdateRequestModal({ lead, onClose, onSubmitted }) {
             </select>
           </div>
 
+          {/* Source detail — required for Referral / Other */}
+          {showDetail && (
+            <div>
+              <label className="form-label" htmlFor="lur-source-detail">
+                {detailKind === 'referral' ? 'Referred by' : needsDetail ? 'Where did this lead come from?' : 'Source details'}
+                {sourceChanged && needsDetail && <span style={{ color: 'var(--danger)' }}> *</span>}
+                {!sourceChanged && (
+                  <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}> (current: {lead.source_detail || 'N/A'})</span>
+                )}
+              </label>
+              <input
+                type="text"
+                className="form-input"
+                maxLength={255}
+                placeholder={detailKind === 'referral' ? 'e.g. an existing client, a CA, a colleague' : 'e.g. seminar, newspaper, event'}
+                value={sourceDetail}
+                onChange={(e) => setSourceDetail(e.target.value)}
+                id="lur-source-detail"
+              />
+              {sourceChanged && !needsDetail && lead.source_detail && !sourceDetail.trim() && (
+                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 4 }}>
+                  Left blank, the current detail ("{lead.source_detail}") will be removed.
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Reason */}
           <div>
             <label className="form-label">Reason <span style={{ color: 'var(--danger)' }}>*</span></label>
@@ -203,7 +249,7 @@ export default function LeadUpdateRequestModal({ lead, onClose, onSubmitted }) {
           <button
             className="btn btn-primary btn-sm"
             onClick={handleSubmit}
-            disabled={submitting || !hasChanges() || !reason.trim()}
+            disabled={submitting || !hasChanges() || !reason.trim() || (sourceChanged && needsDetail && !sourceDetail.trim())}
             id="lur-submit-btn"
           >
             {submitting ? (

@@ -20,10 +20,12 @@ sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 
 from app.core.config import settings
 from app.core.security import hash_password
 from app.db.base import Base, User, LeadSource, Lead, LeadTimeline, Appointment, Task
+from app.db.bootstrap import STANDARD_SOURCES
 from app.models.ai_insight import LeadAIInsight
 from app.models.enums import UserRole, LeadStatus, AppointmentMode
 
@@ -39,39 +41,48 @@ def _future(days: int = 0, hours: int = 0) -> datetime:
 
 
 async def seed():
-    print(f"Connecting to: {settings.DATABASE_URL}")
+    # Never print the database password (this output can end up in deploy logs).
+    print(f"Connecting to: {make_url(settings.DATABASE_URL).render_as_string(hide_password=True)}")
     engine = create_async_engine(settings.DATABASE_URL, echo=False)
     factory = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
 
+    # This script DELETES every user, lead, task and appointment before inserting demo data.
+    # Never let it near a production database, whatever flags are given.
+    if settings.PRODUCTION or settings.ENVIRONMENT.strip().lower() in ("production", "prod"):
+        print("⛔ Refusing to seed: PRODUCTION / ENVIRONMENT say this is a production database.")
+        await engine.dispose()
+        return
+
     async with factory() as db:
         force_seed = "--force" in sys.argv
-        existing = await db.execute(text("SELECT count(*) FROM users"))
-        count = existing.scalar()
-        if count and count > 2 and not force_seed:
-            print(f"⚠️  Database already has {count} users — skipping seed to avoid duplicates.")
-            print("   Run with --force to clear tables and re-seed: python seed_demo.py --force")
+        users = (await db.execute(text("SELECT count(*) FROM users"))).scalar() or 0
+        leads = (await db.execute(text("SELECT count(*) FROM leads"))).scalar() or 0
+        if (users or leads) and not force_seed:
+            print(f"⚠️  Database already has {users} users and {leads} leads — not touching it.")
+            print("   This script deletes ALL users, leads, tasks and appointments before seeding.")
+            print("   Only on a disposable local/test database: python seed_demo.py --force")
             await engine.dispose()
             return
 
         # 1. USERS  (1 admin, 1 manager, 3 sales reps)
         admin = User(
-            name="Samyak Jain", email="admin@example.com", phone_number="+91 98200 11223",
+            name="Samyak Jain", username="admin@example.com", email="admin@example.com", phone_number="+91 98200 11223",
             hashed_password=hash_password("admin123"), role=UserRole.admin,
         )
         manager = User(
-            name="Priya Naik", email="priya@iwsfinserv.com", phone_number="+91 98200 44556",
+            name="Priya Naik", username="priya@iwsfinserv.com", email="priya@iwsfinserv.com", phone_number="+91 98200 44556",
             hashed_password=hash_password("manager123"), role=UserRole.manager,
         )
         rep_rahul = User(
-            name="Rahul Desai", email="rahul@iwsfinserv.com", phone_number="+91 98200 77889",
+            name="Rahul Desai", username="rahul@iwsfinserv.com", email="rahul@iwsfinserv.com", phone_number="+91 98200 77889",
             hashed_password=hash_password("rahul123"), role=UserRole.sales_rep,
         )
         rep_sneha = User(
-            name="Sneha Kamat", email="sneha@iwsfinserv.com", phone_number="+91 98200 99001",
+            name="Sneha Kamat", username="sneha@iwsfinserv.com", email="sneha@iwsfinserv.com", phone_number="+91 98200 99001",
             hashed_password=hash_password("sneha123"), role=UserRole.sales_rep,
         )
         rep_vikram = User(
-            name="Vikram Prabhu", email="vikram@iwsfinserv.com", phone_number="+91 98200 33445",
+            name="Vikram Prabhu", username="vikram@iwsfinserv.com", email="vikram@iwsfinserv.com", phone_number="+91 98200 33445",
             hashed_password=hash_password("vikram123"), role=UserRole.sales_rep,
         )
 
@@ -87,6 +98,10 @@ async def seed():
 
         db.add_all([admin, manager, rep_rahul, rep_sneha, rep_vikram])
         await db.flush()
+        # The reps report to the demo manager, so team features (My Team, task assignment) have data.
+        for rep in (rep_rahul, rep_sneha, rep_vikram):
+            rep.manager_id = manager.id
+        await db.flush()
         print(f"✅ Users created: {admin.id}, {manager.id}, {rep_rahul.id}, {rep_sneha.id}, {rep_vikram.id}")
 
         # 2. LEAD SOURCES  (6 acquisition channels)
@@ -98,9 +113,11 @@ async def seed():
             LeadSource(name="Website Enquiry", priority="medium"),
             LeadSource(name="LinkedIn Outreach", priority="low"),
         ]
-        db.add_all(sources)
+        # Plus the standard sources the app expects (Referral and Other need a detail), as a new database has.
+        standard_sources = [LeadSource(name=n, priority="medium") for n in STANDARD_SOURCES]
+        db.add_all(sources + standard_sources)
         await db.flush()
-        print(f"✅ Lead Sources created: {[s.name for s in sources]}")
+        print(f"✅ Lead Sources created: {[s.name for s in sources + standard_sources]}")
 
         src_client_ref, src_seminar, src_corporate, src_partner_ref, src_web, src_linkedin = sources
 
@@ -622,7 +639,7 @@ async def seed():
         print("🎉  DEMO SEED COMPLETE — Summary")
         print("=" * 60)
         print(f"   Users:          5  (1 admin, 1 manager, 3 sales reps)")
-        print(f"   Lead Sources:   6")
+        print(f"   Lead Sources:  {len(sources) + len(standard_sources)}  (6 demo + {len(standard_sources)} standard)")
         print(f"   Leads:         12  (3 new, 3 in_progress, 2 potential, 2 converted, 2 non_potential)")
         print(f"   Timeline:      {len(timeline_entries)}  audit trail entries")
         print(f"   Appointments:   {len(appointments)}  (5 upcoming, 2 past)")
