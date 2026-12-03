@@ -5,12 +5,12 @@ Task routes — CRUD with background Google Tasks sync.
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks, Query
-from sqlalchemy import select, or_, case
+from sqlalchemy import select, or_, case, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
 from app.db.base import User, Task, Lead
-from app.schemas.task import TaskCreate, TaskRead, TaskUpdate, TaskSelfCreate
+from app.schemas.task import TaskCreate, TaskRead, TaskUpdate, TaskSelfCreate, TaskPage
 from app.api.dependencies import get_current_user, require_roles
 from app.services.google_sync import sync_task_to_google, delete_google_task
 
@@ -72,6 +72,57 @@ async def _create_task_record(
     return TaskRead.from_orm_task(task)
 
 
+TASK_STATUSES = ("needsAction", "completed", "cancelled")
+
+
+def _visible_tasks(query, current_user: User, user_id: int | None, lead_id: int | None):
+    """Who sees which tasks (shared by GET / and GET /page). Reps see their own; others see the tasks
+    of `user_id` if given, otherwise the ones assigned to or by them."""
+    if current_user.is_sales_rep:
+        query = query.where(Task.user_id == current_user.id)
+    elif user_id is not None:
+        query = query.where(Task.user_id == user_id)
+    else:
+        query = query.where(or_(Task.user_id == current_user.id, Task.assigned_by == current_user.id))
+    if lead_id is not None:
+        query = query.where(Task.lead_id == lead_id)
+    return query
+
+
+@router.get("/page", response_model=TaskPage)
+async def list_tasks_page(
+    status_filter: str = Query("needsAction", alias="status", pattern=r"^(needsAction|completed|cancelled)$"),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(15, ge=1, le=100),
+    user_id: int | None = Query(None),
+    lead_id: int | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """One page of the Tasks page's tab, plus how many tasks each tab holds.
+
+    Replaces loading up to 500 tasks into the browser (which also hid completed and cancelled tasks
+    once there were more than 500). Pending: nearest due date first, then priority. Completed and
+    cancelled: most recent first.
+    """
+    count_rows = await db.execute(
+        _visible_tasks(select(Task.status, func.count(Task.id)), current_user, user_id, lead_id).group_by(Task.status)
+    )
+    counts = {s: 0 for s in TASK_STATUSES}
+    counts.update({row[0]: row[1] for row in count_rows.all()})
+
+    query = _visible_tasks(select(Task), current_user, user_id, lead_id).where(Task.status == status_filter)
+    if status_filter == "completed":
+        order = (Task.completed_at.desc().nulls_last(), Task.id.desc())
+    elif status_filter == "cancelled":
+        order = (Task.cancelled_at.desc().nulls_last(), Task.id.desc())
+    else:
+        order = (*TASK_ORDER, Task.id.desc())
+    rows = (await db.execute(query.order_by(*order).offset(skip).limit(limit))).scalars().all()
+    return TaskPage(items=[TaskRead.from_orm_task(t) for t in rows], total=counts.get(status_filter, 0),
+                    skip=skip, limit=limit, counts=counts)
+
+
 @router.get("/", response_model=list[TaskRead])
 async def list_tasks(
     skip: int = Query(0, ge=0),
@@ -83,15 +134,7 @@ async def list_tasks(
 ):
     """List tasks. When user_id is not provided, users see only tasks created by or assigned to them.
     lead_id narrows the list to one client's tasks, within the same visibility rules."""
-    query = select(Task)
-    if current_user.is_sales_rep:
-        query = query.where(Task.user_id == current_user.id)
-    elif user_id is not None:
-        query = query.where(Task.user_id == user_id)
-    else:
-        query = query.where(or_(Task.user_id == current_user.id, Task.assigned_by == current_user.id))
-    if lead_id is not None:
-        query = query.where(Task.lead_id == lead_id)
+    query = _visible_tasks(select(Task), current_user, user_id, lead_id)
     # Pending first; then the nearest due date (tasks without one last); then high > medium > low priority.
     query = query.order_by(*TASK_ORDER).offset(skip).limit(limit)
     result = await db.execute(query)

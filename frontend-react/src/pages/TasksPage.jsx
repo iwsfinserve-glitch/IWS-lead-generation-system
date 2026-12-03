@@ -7,11 +7,12 @@ import CreateTaskModal from '../components/modals/CreateTaskModal';
 import RequestDueDateModal from '../components/modals/RequestDueDateModal';
 import EditTaskModal from '../components/modals/EditTaskModal';
 import CancelTaskModal from '../components/modals/CancelTaskModal';
-import { getTasks, updateTask, getDueDateRequests, updateDueDateRequest } from '../api/tasksApi';
+import { getTasksPage, updateTask, getDueDateRequests, updateDueDateRequest } from '../api/tasksApi';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 
 const PAGE_SIZE = 15;
+const TAB_STATUS = { pending: 'needsAction', completed: 'completed', cancelled: 'cancelled' };
 const PRIORITY_LABEL = { high: 'High', medium: 'Medium', low: 'Low' };
 
 function TaskCard({ task, onComplete, onExtend, onEdit, onCancel, onReopen, isManagerOrAdmin, isSelf, currentUserId }) {
@@ -134,7 +135,8 @@ function ExtRequestCard({ req, onApprove, onReject }) {
 
 export default function TasksPage() {
   const { user, isManagerOrAdmin, isSalesRep } = useAuth();
-  const [tasks, setTasks]         = useState([]);
+  const [tasks, setTasks]         = useState([]);   // the tasks on the current page of the current tab
+  const [counts, setCounts]       = useState({ needsAction: 0, completed: 0, cancelled: 0 });
   const [extReqs, setExtReqs]     = useState([]);
   const [loading, setLoading]     = useState(true);
   const [tab, setTab]             = useState('pending');
@@ -144,18 +146,24 @@ export default function TasksPage() {
   const [editTask, setEditTask]   = useState(null);
   const [cancelTask, setCancelTask] = useState(null);
 
+  // The server sends one page of the open tab plus how many tasks each tab holds
+  // (it used to send up to 500 tasks, which hid older ones past 500).
   const fetchAll = useCallback(async () => {
     setLoading(true);
     try {
-      const [t, e] = await Promise.all([
-        getTasks({ limit: 500 }),
+      const status = TAB_STATUS[tab] || 'needsAction';
+      const [p, e] = await Promise.all([
+        getTasksPage({ status, skip: (page - 1) * PAGE_SIZE, limit: PAGE_SIZE }),
         isManagerOrAdmin ? getDueDateRequests({ status: 'pending' }) : Promise.resolve([]),
       ]);
-      setTasks(t);
+      // An action can empty the last page (e.g. completing its only task): step back one page.
+      if (p.items.length === 0 && page > 1 && p.total > 0) { setPage(page - 1); return; }
+      setTasks(p.items);
+      setCounts(p.counts);
       setExtReqs(e);
     } catch { toast.error('Failed to load tasks'); }
     finally { setLoading(false); }
-  }, [isManagerOrAdmin]);
+  }, [isManagerOrAdmin, tab, page]);
 
   useEffect(() => { fetchAll(); }, [fetchAll]);
 
@@ -199,24 +207,16 @@ export default function TasksPage() {
     } catch { toast.error('Failed'); }
   };
 
-  const pending   = tasks.filter((t) => t.status === 'needsAction');
-  // Pending keeps the server's order (nearest due date first, then priority); completed shows the latest first.
-  const completed = tasks.filter((t) => t.status === 'completed')
-    .sort((a, b) => new Date(b.completed_at || 0) - new Date(a.completed_at || 0));
-
-  const cancelled = tasks.filter((t) => t.status === 'cancelled')
-    .sort((a, b) => new Date(b.cancelled_at || 0) - new Date(a.cancelled_at || 0));
-
+  // Order comes from the server: pending by nearest due date then priority; completed and cancelled newest first.
   const TABS = [
-    { key: 'pending',   label: 'Pending',   data: pending },
-    { key: 'completed', label: 'Completed',  data: completed },
-    { key: 'cancelled', label: 'Cancelled',  data: cancelled },
-    ...(isManagerOrAdmin ? [{ key: 'extensions', label: 'Extension Requests', data: extReqs }] : []),
+    { key: 'pending',   label: 'Pending',   count: counts.needsAction },
+    { key: 'completed', label: 'Completed',  count: counts.completed },
+    { key: 'cancelled', label: 'Cancelled',  count: counts.cancelled },
+    ...(isManagerOrAdmin ? [{ key: 'extensions', label: 'Extension Requests', count: extReqs.length }] : []),
   ];
 
   const activeTab  = TABS.find((t) => t.key === tab) || TABS[0];
-  const tabData    = activeTab.data;
-  const paginated  = tabData.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const paginated  = tasks;
 
   return (
     <>
@@ -226,7 +226,7 @@ export default function TasksPage() {
         <div className="page-header">
           <div>
             <h1 style={{ marginBottom: 4 }}>Tasks</h1>
-            <p style={{ color: 'var(--text-muted)' }}>{pending.length} pending · {completed.length} completed</p>
+            <p style={{ color: 'var(--text-muted)' }}>{counts.needsAction} pending · {counts.completed} completed</p>
           </div>
           <div className="page-header-actions">
             <button className="btn btn-primary" onClick={() => setShowCreate(true)} id="create-task-btn">
@@ -240,7 +240,7 @@ export default function TasksPage() {
           {TABS.map((t) => (
             <button key={t.key} className={`tab ${tab === t.key ? 'active' : ''}`}
               onClick={() => { setTab(t.key); setPage(1); }} id={`task-tab-${t.key}`}>
-              {t.label} <span style={{ opacity: 0.6, fontSize: '0.75em', marginLeft: 4 }}>({t.data.length})</span>
+              {t.label} <span style={{ opacity: 0.6, fontSize: '0.75em', marginLeft: 4 }}>({t.count})</span>
             </button>
           ))}
         </div>
@@ -281,7 +281,7 @@ export default function TasksPage() {
                 />
               ))}
             </div>
-            <Pagination total={tabData.length} page={page} pageSize={PAGE_SIZE} onPage={setPage} />
+            <Pagination total={activeTab.count} page={page} pageSize={PAGE_SIZE} onPage={setPage} />
           </>
         )}
       </div>

@@ -106,3 +106,12 @@ class TaskSelfCreate(BaseModel):
         if v and v < datetime.now(timezone.utc):
             raise ValueError("end_time cannot be in the past")
         return v
+
+
+class TaskPage(BaseModel):
+    """One page of tasks with one status, the total with that status, and counts for every status."""
+    items: list[TaskRead]
+    total: int
+    skip: int
+    limit: int
+    counts: dict[str, int]
