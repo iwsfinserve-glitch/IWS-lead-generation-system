@@ -4,7 +4,7 @@ import { ArrowLeft, Calendar, CheckSquare, Edit, Target, Trash2 } from 'lucide-r
 import Navbar from '../components/layout/Navbar';
 import { getUser, deleteUser, getMe } from '../api/usersApi';
 import { getLeadsPage, getLeadsSummary } from '../api/leadsApi';
-import { getTasks, deleteTask } from '../api/tasksApi';
+import { getTasksPage, deleteTask } from '../api/tasksApi';
 import { getAppointments, deleteAppointment } from '../api/appointmentsApi';
 import { RoleBadge } from '../components/common/StatusBadge';
 import LeadCard from '../components/cards/LeadCard';
@@ -13,6 +13,8 @@ import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 
 const LEADS_PAGE = 20;
+const TASKS_PAGE = 20;
+const TASK_STATUS_LABEL = { needsAction: 'Pending', completed: 'Completed', cancelled: 'Cancelled' };
 
 export default function UserDetailsPage() {
   const { id } = useParams();
@@ -23,7 +25,10 @@ export default function UserDetailsPage() {
   const [leadsTotal, setLeadsTotal] = useState(0);
   const [loadingMore, setLoadingMore] = useState(false);
   const [leadSummary, setLeadSummary] = useState({});
-  const [tasks, setTasks] = useState([]);
+  const [tasks, setTasks] = useState([]);   // loaded tasks of the chosen status
+  const [taskCounts, setTaskCounts] = useState({ needsAction: 0, completed: 0, cancelled: 0 });
+  const [taskStatus, setTaskStatus] = useState('needsAction');
+  const [loadingTasks, setLoadingTasks] = useState(false);
   const [appts, setAppts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('leads');
@@ -43,20 +48,35 @@ export default function UserDetailsPage() {
         // One page of their leads (newest first); more load on request instead of 200 up front.
         getLeadsPage({ assigned_rep_id: id, sort: 'created', limit: LEADS_PAGE }),
         getLeadsSummary({ assigned_rep_id: id }).catch(() => ({})),
-        getTasks({ assigned_to_id: id, limit: 200 }),
+        // One status at a time, 20 per load (was up to 200 tasks of every status at once).
+        getTasksPage({ user_id: id, status: 'needsAction', limit: TASKS_PAGE }),
         getAppointments({ user_id: id }),
       ]);
       setUser(u);
       setLeads(l.items);
       setLeadsTotal(l.total);
       setLeadSummary(ls);
-      setTasks(t);
+      setTasks(t.items);
+      setTaskCounts(t.counts);
+      setTaskStatus('needsAction');
       setAppts(a);
     } catch { toast.error('Failed to load user data'); }
     finally { setLoading(false); }
   };
 
   useEffect(() => { fetchAll(); }, [id]);
+
+  // Loads tasks of one status; `more` appends the next 20 instead of starting over.
+  const loadTasks = async (status, more = false) => {
+    setLoadingTasks(true);
+    try {
+      const page = await getTasksPage({ user_id: id, status, limit: TASKS_PAGE, skip: more ? tasks.length : 0 });
+      setTasks((prev) => (more ? [...prev, ...page.items.filter((t) => !prev.some((p) => p.id === t.id))] : page.items));
+      setTaskCounts(page.counts);
+      setTaskStatus(status);
+    } catch { toast.error('Failed to load tasks'); }
+    finally { setLoadingTasks(false); }
+  };
 
   const loadMoreLeads = async () => {
     setLoadingMore(true);
@@ -84,6 +104,7 @@ export default function UserDetailsPage() {
       await deleteTask(taskId);
       toast.success('Task deleted successfully');
       setTasks((prev) => prev.filter((t) => t.id !== taskId));
+      setTaskCounts((c) => ({ ...c, [taskStatus]: Math.max(0, (c[taskStatus] || 0) - 1) }));
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Failed to delete task');
     }
@@ -112,12 +133,13 @@ export default function UserDetailsPage() {
   if (!user) return null;
 
   const initials = user.name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2);
-  const pendingTasks = tasks.filter((t) => t.status === 'needsAction').length;
-  const doneTasks = tasks.filter((t) => t.status === 'completed').length;
+  const pendingTasks = taskCounts.needsAction || 0;
+  const doneTasks = taskCounts.completed || 0;
+  const totalTasks = pendingTasks + doneTasks + (taskCounts.cancelled || 0);
 
   const TABS = [
     { key: 'leads', label: `Leads (${leadSummary.total || leadsTotal})` },
-    { key: 'tasks', label: `Tasks (${tasks.length})` },
+    { key: 'tasks', label: `Tasks (${totalTasks})` },
     { key: 'appts', label: `Appointments (${appts.length})` },
   ];
 
@@ -197,8 +219,18 @@ export default function UserDetailsPage() {
 
         {/* Tasks tab */}
         {tab === 'tasks' && (
+          <div className="tabs" style={{ marginBottom: 12 }}>
+            {Object.entries(TASK_STATUS_LABEL).map(([key, label]) => (
+              <button key={key} className={`tab ${taskStatus === key ? 'active' : ''}`} onClick={() => loadTasks(key)}
+                disabled={loadingTasks} id={`user-tasks-${key}`}>
+                {label} <span style={{ opacity: 0.6, fontSize: '0.75em', marginLeft: 4 }}>({taskCounts[key] || 0})</span>
+              </button>
+            ))}
+          </div>
+        )}
+        {tab === 'tasks' && (
           tasks.length === 0 ? (
-            <div className="empty-state"><div className="empty-state-icon"><CheckSquare size={48} /></div><div className="empty-state-title">No tasks</div></div>
+            <div className="empty-state"><div className="empty-state-icon"><CheckSquare size={48} /></div><div className="empty-state-title">No {TASK_STATUS_LABEL[taskStatus].toLowerCase()} tasks</div></div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {tasks.map((t) => (
@@ -206,7 +238,7 @@ export default function UserDetailsPage() {
                   <div>
                     <div style={{ fontWeight: 700, marginBottom: 4 }}>{t.title}</div>
                     <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                      {t.status === 'completed' ? 'Completed' : 'Pending'} · Due: {t.end_time ? new Date(t.end_time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : (t.due || 'N/A')} {t.lead_name ? `· ${t.lead_name}` : ''}
+                      {TASK_STATUS_LABEL[t.status] || t.status} · Due: {t.end_time ? new Date(t.end_time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : (t.due || 'N/A')} {t.lead_name ? `· ${t.lead_name}` : ''}
                     </div>
                   </div>
                   {isAdmin && (
@@ -221,6 +253,11 @@ export default function UserDetailsPage() {
                   )}
                 </div>
               ))}
+              {tasks.length < (taskCounts[taskStatus] || 0) && (
+                <button className="btn btn-ghost btn-full" onClick={() => loadTasks(taskStatus, true)} disabled={loadingTasks} id="user-tasks-load-more">
+                  {loadingTasks ? 'Loading…' : `Show more (${tasks.length} of ${taskCounts[taskStatus]})`}
+                </button>
+              )}
             </div>
           )
         )}
