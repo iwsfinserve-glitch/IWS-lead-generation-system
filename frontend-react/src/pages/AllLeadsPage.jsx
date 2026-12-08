@@ -27,7 +27,10 @@ const STATUS_OPTIONS = [
 ];
 
 export default function AllLeadsPage() {
-  const { isManagerOrAdmin, isAdmin, isManager, isBackOffice, user } = useAuth();
+  const { isManagerOrAdmin, isAdmin, isManager, isBackOffice, isSalesRep, user } = useAuth();
+  // Only executives and managers may claim a lead for themselves (PATCH /leads/{id}/claim); admin and
+  // Back Office assign leads instead, so they get no Claim button.
+  const canClaim = isSalesRep || isManager;
   // Back Office works across every team, like admin (IWS decision C2).
   const TABS = (isAdmin || isBackOffice) ? TABS_ADMIN : isManager ? TABS_MANAGER : TABS_REP;
 
@@ -469,7 +472,7 @@ export default function AllLeadsPage() {
                     <LeadCard
                       key={l.id}
                       lead={l}
-                      showClaimBtn={tab === 'Unassigned' || tab === 'All'}
+                      showClaimBtn={(tab === 'Unassigned' || tab === 'All') && canClaim}
                       onClaim={handleClaim}
                       selectable={isManagerOrAdmin}
                       isSelected={selected.has(l.id)}
