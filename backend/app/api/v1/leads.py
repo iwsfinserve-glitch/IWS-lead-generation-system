@@ -216,6 +216,16 @@ def build_duplicate_condition(name: str, email: str, phone: str):
         return or_(*conditions)
     return None
 
+def _duplicate_message(existing: Lead, user: User) -> str:
+    """Who already has this person as a lead, in words safe to show anyone who can add leads."""
+    if existing.assigned_rep_id is None:
+        return "This person is already a lead, not yet assigned to anyone. Find them in the unassigned leads to claim them."
+    if existing.assigned_rep_id == user.id:
+        return "This person is already one of your leads."
+    owner = existing.assigned_rep.name if existing.assigned_rep else "another executive"
+    return f"This person is already a lead, assigned to {owner}."
+
+
 @router.post("/", response_model=LeadRead, status_code=status.HTTP_201_CREATED)
 async def create_lead(
     payload: LeadCreate,
@@ -234,9 +244,10 @@ async def create_lead(
 
     dup_cond = build_duplicate_condition(payload.name, payload.email, payload.phone_number)
     if dup_cond is not None:
-        duplicate = await db.execute(select(Lead.id).where(dup_cond))
-        if duplicate.first():
-            raise HTTPException(status_code=400, detail="Duplicate lead detected (matches at least 2 of Name, Email, or Phone)")
+        duplicate = (await db.execute(select(Lead).where(dup_cond).limit(1))).scalar_one_or_none()
+        if duplicate:
+            # IWS decision B4: say who has the lead, never its details (the person may not be allowed to see it).
+            raise HTTPException(status_code=400, detail=_duplicate_message(duplicate, current_user))
 
     lead_data = payload.model_dump(exclude={"note"})
     if current_user.role.value == "sales_rep":
