@@ -1,7 +1,7 @@
 """
 Who may see which leads (IWS decisions B1 and B2, December 2026).
 
-- Admin: every lead.
+- Admin and Back Office: every lead.
 - Manager: their own leads, their team's leads (users whose manager_id is the manager), and unassigned leads.
 - Sales rep (CRM Executive): their own leads and unassigned leads, so they can claim them.
 
@@ -19,7 +19,7 @@ from app.models.enums import UserRole
 
 
 def sees_all_leads(user: User) -> bool:
-    return user.role == UserRole.admin
+    return user.role in (UserRole.admin, UserRole.back_office)
 
 
 def visible_leads_condition(user: User):

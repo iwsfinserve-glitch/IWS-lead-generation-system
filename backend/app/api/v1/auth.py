@@ -171,9 +171,9 @@ async def get_me(current_user: User = Depends(get_current_user)):
 @router.get("/users", response_model=list[UserRead])
 async def list_users(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_roles("admin", "manager")),
+    current_user: User = Depends(require_roles("admin", "manager", "back_office")),
 ):
-    """List all users. Admin and Manager only."""
+    """List all users. Admin, Manager and Back Office."""
     result = await db.execute(select(User).order_by(User.id))
     users = result.scalars().all()
     return [UserRead.from_orm_user(u) for u in users]
@@ -208,7 +208,7 @@ async def list_transfer_targets(
     - **Sales Rep**: Their teammates — sales reps sharing the same manager
       (manager_id == current_user.manager_id), excluding themselves.
     """
-    if current_user.is_admin:
+    if current_user.is_office_wide:
         result = await db.execute(
             select(User)
             .where(User.role.in_([UserRole.sales_rep, UserRole.manager]))

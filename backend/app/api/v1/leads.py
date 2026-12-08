@@ -231,7 +231,7 @@ async def create_lead(
     payload: LeadCreate,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_roles("admin", "manager", "sales_rep")),
+    current_user: User = Depends(require_roles("admin", "manager", "sales_rep", "back_office")),
 ):
     """Create a new lead and log it to the timeline."""
     if payload.source_id:
@@ -459,7 +459,7 @@ async def update_timeline_entry(
         raise HTTPException(status_code=400, detail="Only note entries can be edited")
         
     # Only the author or an admin/manager can edit
-    if entry.user_id != current_user.id and current_user.role.value not in ["admin", "manager"]:
+    if entry.user_id != current_user.id and current_user.role.value not in ["admin", "manager", "back_office"]:
         raise HTTPException(status_code=403, detail="Not authorized to edit this note")
 
     # Make a copy of the metadata to update it, as JSON columns may need reassignment
@@ -665,7 +665,7 @@ async def bulk_import_leads(
     background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_roles("admin", "manager")),
+    current_user: User = Depends(require_roles("admin", "manager", "back_office")),
 ):
     """Bulk import leads from CSV or Excel file."""
     content = await file.read()
@@ -768,7 +768,7 @@ async def bulk_assign_leads(
     payload: BulkAssignPayload,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_roles("admin", "manager")),
+    current_user: User = Depends(require_roles("admin", "manager", "back_office")),
 ):
     """Bulk assign leads to a sales rep. Optionally transfer existing assignments."""
     assigned_count = 0

@@ -27,8 +27,9 @@ const STATUS_OPTIONS = [
 ];
 
 export default function AllLeadsPage() {
-  const { isManagerOrAdmin, isAdmin, isManager, user } = useAuth();
-  const TABS = isAdmin ? TABS_ADMIN : isManager ? TABS_MANAGER : TABS_REP;
+  const { isManagerOrAdmin, isAdmin, isManager, isBackOffice, user } = useAuth();
+  // Back Office works across every team, like admin (IWS decision C2).
+  const TABS = (isAdmin || isBackOffice) ? TABS_ADMIN : isManager ? TABS_MANAGER : TABS_REP;
 
   const [searchParams, setSearchParams] = useSearchParams();
   const tab          = searchParams.get('tab') || 'All';

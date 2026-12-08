@@ -523,7 +523,7 @@ function AdminDashboard() {
 
 // ── Main Dashboard Page ──────────────────────────────────────────────
 export default function DashboardPage() {
-  const { user, isAdmin, isManager } = useAuth();
+  const { user, isAdmin, isManager, isBackOffice } = useAuth();
 
   const greeting = () => {
     const h = new Date().getHours();
@@ -541,8 +541,9 @@ export default function DashboardPage() {
           <p style={{ color: 'var(--text-muted)' }}>Here's what's happening with your leads today.</p>
         </div>
 
+        {/* Back Office gets the manager's dashboard (its own tasks and leads), not the admin's user directory. */}
         {isAdmin   ? <AdminDashboard />   :
-         isManager ? <ManagerDashboard /> :
+         (isManager || isBackOffice) ? <ManagerDashboard /> :
                      <SalesRepDashboard />}
       </div>
     </>

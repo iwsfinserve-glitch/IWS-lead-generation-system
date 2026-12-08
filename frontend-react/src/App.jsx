@@ -99,7 +99,7 @@ export default function App() {
             <Route path="/chats"            element={<WhatsAppInbox />} />
             <Route path="/reports"          element={<ReportsPage />} />
             <Route path="/users"            element={
-              <ProtectedRoute roles={['admin', 'manager']}>
+              <ProtectedRoute roles={['admin', 'manager', 'back_office']}>
                 <UsersPage />
               </ProtectedRoute>
             } />
@@ -110,7 +110,7 @@ export default function App() {
               </ProtectedRoute>
             } />
             <Route path="/lead-update-requests" element={
-              <ProtectedRoute roles={['admin', 'manager']}>
+              <ProtectedRoute roles={['admin', 'manager', 'back_office']}>
                 <LeadUpdateRequestsPage />
               </ProtectedRoute>
             } />

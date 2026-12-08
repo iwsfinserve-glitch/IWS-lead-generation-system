@@ -88,5 +88,14 @@ class User(Base):
     def is_admin(self) -> bool:
         return self.role == UserRole.admin
 
+    @property
+    def is_back_office(self) -> bool:
+        return self.role == UserRole.back_office
+
+    @property
+    def is_office_wide(self) -> bool:
+        """Admin or Back Office: work across every team (all leads, any assignee, all requests)."""
+        return self.role in (UserRole.admin, UserRole.back_office)
+
     def __repr__(self) -> str:
         return f"<User id={self.id} username={self.username!r} role={self.role.value}>"

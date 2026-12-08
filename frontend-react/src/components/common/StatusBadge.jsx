@@ -32,12 +32,14 @@ export const ROLE_BADGE = {
   admin: 'badge-admin',
   manager: 'badge-manager',
   sales_rep: 'badge-sales-rep',
+  back_office: 'badge-back-office',
 };
 
 export const ROLE_LABEL = {
   admin: 'Admin',
   manager: 'Manager',
   sales_rep: 'RM',
+  back_office: 'Back Office',
 };
 
 export function StatusBadge({ status }) {
