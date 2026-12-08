@@ -11,6 +11,7 @@ import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 import ScheduleAppointmentModal from '../components/modals/ScheduleAppointmentModal';
 import CreateTaskModal from '../components/modals/CreateTaskModal';
+import ClientTasksAppointments from '../components/common/ClientTasksAppointments';
 import LeadUpdateRequestModal from '../components/modals/LeadUpdateRequestModal';
 
 const EVENT_STYLES = {
@@ -164,6 +165,7 @@ export default function LeadDetailsPage() {
 
   const [showApptModal, setShowApptModal] = useState(false);
   const [showTaskModal, setShowTaskModal] = useState(false);
+  const [listsKey, setListsKey] = useState(0);   // bump to reload the client's tasks and appointments
   const [showUpdateReqModal, setShowUpdateReqModal] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -519,6 +521,9 @@ export default function LeadDetailsPage() {
               </div>
             )}
 
+            {/* This client's tasks and appointments */}
+            <ClientTasksAppointments leadId={id} refreshKey={listsKey} />
+
             {/* Timeline */}
             <div className="glass-card" style={{ padding: 20 }}>
               <h3 style={{ marginBottom: 16, fontSize: '1rem' }}>Interaction History</h3>
@@ -621,8 +626,8 @@ export default function LeadDetailsPage() {
         </div>
       </div>
 
-      {showApptModal && <ScheduleAppointmentModal leadId={id} onClose={() => setShowApptModal(false)} onCreated={() => { setShowApptModal(false); toast.success('Appointment booked!'); }} />}
-      {showTaskModal && <CreateTaskModal leadId={id} onClose={() => setShowTaskModal(false)} onCreated={() => { setShowTaskModal(false); toast.success('Task added!'); }} />}
+      {showApptModal && <ScheduleAppointmentModal leadId={id} onClose={() => setShowApptModal(false)} onCreated={() => { setShowApptModal(false); setListsKey((k) => k + 1); toast.success('Appointment booked!'); }} />}
+      {showTaskModal && <CreateTaskModal leadId={id} onClose={() => setShowTaskModal(false)} onCreated={() => { setShowTaskModal(false); setListsKey((k) => k + 1); toast.success('Task added!'); }} />}
       {showUpdateReqModal && (
         <LeadUpdateRequestModal
           lead={lead}

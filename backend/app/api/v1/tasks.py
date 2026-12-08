@@ -77,11 +77,24 @@ async def _create_task_record(
 TASK_STATUSES = ("needsAction", "completed", "cancelled")
 
 
+async def _check_client_visible(db: AsyncSession, lead_id: int | None, current_user: User) -> None:
+    """Asking for one client's tasks: the client must exist and be visible to the user (app.api.lead_access)."""
+    if lead_id is None:
+        return
+    lead = (await db.execute(select(Lead).where(Lead.id == lead_id))).scalar_one_or_none()
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    await ensure_can_view_lead(db, lead, current_user)
+
+
 def _visible_tasks(query, current_user: User, user_id: int | None, lead_id: int | None):
     """Who sees which tasks (shared by GET / and GET /page). Reps see their own; others see the tasks
-    of `user_id` if given, otherwise the ones assigned to or by them."""
+    of `user_id` if given; on a client's page (lead_id, checked by _check_client_visible) every task on
+    that client; otherwise the ones assigned to or by them."""
     if current_user.is_sales_rep:
         query = query.where(Task.user_id == current_user.id)
+    elif lead_id is not None and user_id is None:
+        pass  # the client's page: all of its tasks, whoever they are assigned to
     elif user_id is not None:
         query = query.where(Task.user_id == user_id)
     else:
@@ -107,6 +120,7 @@ async def list_tasks_page(
     once there were more than 500). Pending: nearest due date first, then priority. Completed and
     cancelled: most recent first.
     """
+    await _check_client_visible(db, lead_id, current_user)
     count_rows = await db.execute(
         _visible_tasks(select(Task.status, func.count(Task.id)), current_user, user_id, lead_id).group_by(Task.status)
     )
@@ -136,6 +150,7 @@ async def list_tasks(
 ):
     """List tasks. When user_id is not provided, users see only tasks created by or assigned to them.
     lead_id narrows the list to one client's tasks, within the same visibility rules."""
+    await _check_client_visible(db, lead_id, current_user)
     query = _visible_tasks(select(Task), current_user, user_id, lead_id)
     # Pending first; then the nearest due date (tasks without one last); then high > medium > low priority.
     query = query.order_by(*TASK_ORDER).offset(skip).limit(limit)
