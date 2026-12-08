@@ -9,6 +9,7 @@ import logging
 from app.db.session import get_db
 from app.db.base import User, Lead, LeadTimeline
 from app.api.dependencies import get_current_user
+from app.api.lead_access import ensure_can_view_lead
 from app.services.google_sync import get_google_credentials
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
@@ -40,7 +41,8 @@ async def send_email(
     lead = result.scalar_one_or_none()
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
-    
+    await ensure_can_view_lead(db, lead, current_user)
+
     if not lead.email:
         raise HTTPException(status_code=400, detail="The selected lead does not have an email address.")
 
@@ -102,6 +104,10 @@ async def get_email_history(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    lead = (await db.execute(select(Lead).where(Lead.id == lead_id))).scalar_one_or_none()
+    if not lead:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    await ensure_can_view_lead(db, lead, current_user)
     result = await db.execute(
         select(LeadTimeline)
         .where(LeadTimeline.lead_id == lead_id)

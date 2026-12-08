@@ -164,20 +164,25 @@ class TestGetLead:
         assert resp.status_code == 404
 
     async def test_sales_rep_can_get_unassigned_lead(
-        self, client, sales_rep_token, sample_lead
+        self, client, sales_rep_token, db_session, lead_source
     ):
-        """Sales rep can view details of an unassigned lead."""
+        """Sales rep can view details of an unassigned lead (no owner), so they can claim it."""
+        lead = Lead(name="Pool Lead", profession="Teacher", email="pool@example.com", phone_number="9876543299",
+                    status=LeadStatus.unassigned, source_id=lead_source.id, assigned_rep_id=None)
+        db_session.add(lead)
+        await db_session.commit()
+        await db_session.refresh(lead)
         resp = await client.get(
-            f"/api/v1/leads/{sample_lead.id}",
+            f"/api/v1/leads/{lead.id}",
             headers=auth_headers(sales_rep_token)
         )
         assert resp.status_code == 200
-        assert resp.json()["id"] == sample_lead.id
+        assert resp.json()["id"] == lead.id
 
-    async def test_sales_rep_can_get_other_rep_lead_details(
+    async def test_sales_rep_cannot_get_other_rep_lead_details(
         self, client, sales_rep_token, db_session, lead_source, admin_user
     ):
-        """Sales rep CAN view details of a lead assigned to another user (read-only access)."""
+        """Sales rep can NOT open a lead assigned to someone else (IWS decision B1, Dec 2026)."""
         lead = Lead(
             name="Other Rep Lead",
             profession="Executive",
@@ -195,8 +200,7 @@ class TestGetLead:
             f"/api/v1/leads/{lead.id}",
             headers=auth_headers(sales_rep_token)
         )
-        assert resp.status_code == 200
-        assert resp.json()["id"] == lead.id
+        assert resp.status_code == 403
 
 
 class TestUpdateLead:

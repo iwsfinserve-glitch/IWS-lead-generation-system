@@ -32,6 +32,7 @@ from app.schemas.bulk_lead import (
 )
 from app.api.dependencies import get_current_user, require_roles
 from app.api.helpers import get_lead_or_404, _get_lead_or_404
+from app.api.lead_access import ensure_can_view_lead, limit_to_visible
 from app.services.ai_sync import trigger_ai_analysis_background
 from app.services.notification_service import create_notification, notify_sales_reps_and_managers
 from app.core.config import settings
@@ -39,9 +40,9 @@ from app.core.config import settings
 router = APIRouter(prefix="/leads", tags=["Leads"])
 
 
-def _check_lead_read_access(lead: Lead, user: User) -> None:
-    """All authenticated CRM users can view lead details and timeline history."""
-    return
+async def _check_lead_read_access(db: AsyncSession, lead: Lead, user: User) -> None:
+    """Who may open a lead is decided in app.api.lead_access (own, team and unassigned leads)."""
+    await ensure_can_view_lead(db, lead, user)
 
 
 def _check_lead_write_access(lead: Lead, user: User) -> None:
@@ -128,6 +129,7 @@ async def list_leads(
     """List leads with optional filters."""
     query = _filtered_leads_query(status_filter=status_filter, source_id=source_id,
                                   assigned_rep_id=assigned_rep_id, search=search)
+    query = limit_to_visible(query, current_user)
     query = query.order_by(Lead.created_at.desc()).offset(skip).limit(limit)
     result = await db.execute(query)
     leads = result.scalars().all()
@@ -157,6 +159,7 @@ async def list_leads_page(
         status_filter=status_filter, statuses=_parse_statuses(statuses), source_id=source_id,
         assigned_rep_id=assigned_rep_id, unassigned_only=unassigned_only, search=search,
     )
+    query = limit_to_visible(query, current_user)
     total = (await db.execute(select(func.count()).select_from(query.with_only_columns(Lead.id).subquery()))).scalar_one()
     order = (func.lower(Lead.name).asc(), Lead.id.asc()) if sort == "name" else (Lead.created_at.desc(), Lead.id.desc())
     rows = (await db.execute(query.order_by(*order).offset(skip).limit(limit))).scalars().all()
@@ -177,7 +180,7 @@ async def get_leads_summary(
     )
     if assigned_rep_id:
         query = query.where(Lead.assigned_rep_id == assigned_rep_id)
-    query = query.group_by(Lead.status)
+    query = limit_to_visible(query, current_user).group_by(Lead.status)
 
     result = await db.execute(query)
     counts = {row.status.value: row.count for row in result.all()}
@@ -283,7 +286,7 @@ async def get_lead(
 ):
     """Get a single lead with RBAC check."""
     lead = await _get_lead_or_404(lead_id, db)
-    _check_lead_read_access(lead, current_user)
+    await _check_lead_read_access(db, lead, current_user)
     return LeadRead.from_orm_lead(lead)
 
 
@@ -301,6 +304,7 @@ async def update_lead(
     its status to 'in_progress'.
     """
     lead = await _get_lead_or_404(lead_id, db)
+    await _check_lead_read_access(db, lead, current_user)
     _check_lead_write_access(lead, current_user)
 
     update_data = payload.model_dump(exclude_unset=True)
@@ -382,7 +386,7 @@ async def get_lead_timeline(
 ):
     """Get the full audit timeline for a lead."""
     lead = await _get_lead_or_404(lead_id, db)
-    _check_lead_read_access(lead, current_user)
+    await _check_lead_read_access(db, lead, current_user)
 
     result = await db.execute(
         select(LeadTimeline)
@@ -403,6 +407,7 @@ async def add_timeline_entry(
 ):
     """Manually add a note or event to a lead's timeline."""
     lead = await _get_lead_or_404(lead_id, db)
+    await _check_lead_read_access(db, lead, current_user)
     _check_lead_write_access(lead, current_user)
 
     entry = LeadTimeline(
@@ -429,6 +434,7 @@ async def update_timeline_entry(
 ):
     """Update an existing timeline note."""
     lead = await _get_lead_or_404(lead_id, db)
+    await _check_lead_read_access(db, lead, current_user)
     _check_lead_write_access(lead, current_user)
 
     result = await db.execute(
