@@ -80,7 +80,7 @@ async def _get_user_or_404(user_id: int, db: AsyncSession) -> User:
 def _check_rep_rbac(target_rep: User, current_user: User) -> None:
     """Manager can only view their direct subordinates. Admin can view anyone."""
     role = current_user.role
-    if role == UserRole.admin:
+    if role in (UserRole.admin, UserRole.back_office):
         return
     if role == UserRole.manager:
         if target_rep.manager_id != current_user.id and target_rep.id != current_user.id:
@@ -622,7 +622,7 @@ async def team_performance_report(
     period: str = Query("All Time"),
     manager_id: Optional[int] = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_roles("admin", "manager")),
+    current_user: User = Depends(require_roles("admin", "manager", "back_office")),
 ):
     """JSON: Team performance digest including docx_b64. Admin/Manager only."""
     data = await _team_performance_data(current_user, db, start_date, end_date, manager_id)
@@ -656,7 +656,7 @@ async def team_performance_report_download(
     period: str = Query("All Time"),
     manager_id: Optional[int] = Query(None),
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_roles("admin", "manager")),
+    current_user: User = Depends(require_roles("admin", "manager", "back_office")),
 ):
     """Download: Team performance digest as .docx."""
     data = await _team_performance_data(current_user, db, start_date, end_date, manager_id)

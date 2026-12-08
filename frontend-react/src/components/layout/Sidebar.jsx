@@ -30,7 +30,7 @@ function getInitials(name = '') {
   return name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2);
 }
 
-const ROLE_LABELS = { admin: 'Admin', manager: 'Manager', sales_rep: 'RM' };
+const ROLE_LABELS = { admin: 'Admin', manager: 'Manager', sales_rep: 'RM', back_office: 'Back Office' };
 
 // ── Logout confirmation modal ──────────────────────────────────────────────
 function LogoutConfirmModal({ onConfirm, onCancel }) {
@@ -73,7 +73,7 @@ function LogoutConfirmModal({ onConfirm, onCancel }) {
 }
 
 export default function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse }) {
-  const { user, logout, isAdmin, isManagerOrAdmin } = useAuth();
+  const { user, logout, isManager, isManagerOrAdmin } = useAuth();
   const navigate = useNavigate();
   const [pendingUpdateCount, setPendingUpdateCount] = useState(0);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -189,7 +189,7 @@ export default function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse
                 </NavLink>
               ))}
 
-              {!isAdmin && managerItems.map(({ to, icon: Icon, label }) => (
+              {isManager && managerItems.map(({ to, icon: Icon, label }) => (
                 <NavLink
                   key={to}
                   to={to}

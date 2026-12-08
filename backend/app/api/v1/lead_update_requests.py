@@ -164,8 +164,9 @@ async def list_lead_update_requests(
 
     if current_user.is_sales_rep:
         query = query.where(LeadUpdateRequest.requested_by_id == current_user.id)
-    else:
+    elif not current_user.is_back_office:
         query = query.where(LeadUpdateRequest.manager_id == current_user.id)
+    # Back Office sees every team's requests (IWS decision C2: approves executives' update requests).
 
     if req_status:
         query = query.where(LeadUpdateRequest.status == req_status)
@@ -183,7 +184,7 @@ async def update_lead_update_request(
     current_user: User = Depends(get_current_user),
 ):
     """Approve or reject a lead update request. Manager/admin only."""
-    if not current_user.is_manager_or_above:
+    if not (current_user.is_manager_or_above or current_user.is_back_office):
         raise HTTPException(
             status_code=403,
             detail="Only managers or admins can approve/reject lead update requests",
@@ -197,7 +198,7 @@ async def update_lead_update_request(
         raise HTTPException(status_code=404, detail="Request not found")
 
     # Only the assigned manager (or any admin) can resolve
-    if current_user.role.value not in ("admin",) and req.manager_id != current_user.id:
+    if not current_user.is_office_wide and req.manager_id != current_user.id:
         raise HTTPException(
             status_code=403,
             detail="Only the rep's assigned manager can resolve this request",

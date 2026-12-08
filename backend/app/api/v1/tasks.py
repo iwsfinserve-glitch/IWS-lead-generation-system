@@ -12,6 +12,7 @@ from app.db.session import get_db
 from app.db.base import User, Task, Lead
 from app.schemas.task import TaskCreate, TaskRead, TaskUpdate, TaskSelfCreate, TaskPage
 from app.api.dependencies import get_current_user, require_roles
+from app.api.lead_access import ensure_can_view_lead
 from app.services.google_sync import sync_task_to_google, delete_google_task
 
 router = APIRouter(prefix="/tasks", tags=["Tasks"])
@@ -35,6 +36,7 @@ async def _check_task_lead(db: AsyncSession, lead_id: int | None, current_user: 
         raise HTTPException(status_code=404, detail="Lead not found")
     if current_user.is_sales_rep and lead.assigned_rep_id != current_user.id:
         raise HTTPException(status_code=403, detail="You can only add tasks for leads assigned to you")
+    await ensure_can_view_lead(db, lead, current_user)
 
 
 async def _create_task_record(

@@ -88,6 +88,7 @@ export default function ManageUserModal({ user: existingUser, onClose, onSaved }
           <select className="form-select" value={form.role} onChange={(e) => set('role', e.target.value)} id="user-role">
             <option value="sales_rep">RM</option>
             <option value="manager">Manager</option>
+            <option value="back_office">Back Office</option>
             <option value="admin">Admin</option>
           </select>
         </div>

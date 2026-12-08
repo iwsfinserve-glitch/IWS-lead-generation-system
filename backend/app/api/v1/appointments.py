@@ -10,6 +10,7 @@ from app.db.session import get_db
 from app.db.base import User, Lead, Appointment, LeadTimeline
 from app.schemas.appointment import AppointmentCreate, AppointmentRead, AppointmentUpdate
 from app.api.dependencies import get_current_user
+from app.api.lead_access import ensure_can_view_lead
 from app.services.ai_sync import trigger_ai_analysis_background
 
 router = APIRouter(prefix="/appointments", tags=["Appointments"])
@@ -54,6 +55,7 @@ async def create_appointment(
         raise HTTPException(status_code=404, detail="Lead not found")
     if current_user.role.value == "sales_rep" and lead.assigned_rep_id != current_user.id:
         raise HTTPException(status_code=403, detail="You can only book appointments for your assigned leads")
+    await ensure_can_view_lead(db, lead, current_user)
 
     appointment = Appointment(
         lead_id=payload.lead_id, user_id=current_user.id, title=payload.title,

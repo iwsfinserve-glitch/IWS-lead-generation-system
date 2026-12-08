@@ -168,6 +168,7 @@ export default function LeadDetailsPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [pendingUpdateReq, setPendingUpdateReq] = useState(null);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
     Promise.all([getLead(id), getLeadTimeline(id)])
@@ -178,7 +179,11 @@ export default function LeadDetailsPage() {
         setNewLastContact(l.last_contact || '');
         setNewDob(l.dob || '');
       })
-      .catch(() => toast.error('Failed to load lead'))
+      .catch((err) => {
+        // 403: the lead belongs to someone outside your team; 404: it no longer exists.
+        const detail = err.response?.data?.detail;
+        setLoadError(typeof detail === 'string' ? detail : 'Failed to load lead');
+      })
       .finally(() => setLoading(false));
 
     getTransferTargets().then(setReps).catch(() => {});
@@ -308,7 +313,19 @@ export default function LeadDetailsPage() {
     </>
   );
 
-  if (!lead) return null;
+  if (!lead) return (
+    <>
+      <Navbar title="Lead Details" />
+      <div className="page-container">
+        <div className="empty-state">
+          <div className="empty-state-title">{loadError || 'Lead not found'}</div>
+          <button className="btn btn-ghost btn-sm" onClick={() => navigate('/leads')} id="lead-load-error-back">
+            Back to Lead Database
+          </button>
+        </div>
+      </div>
+    </>
+  );
 
   const statusColor = STATUS_COLOR[lead.status] || '#64748b';
   // For managers/admins the targets already exclude self (backend handles it);

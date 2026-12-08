@@ -14,6 +14,9 @@ class UserRole(str, enum.Enum):
     admin = "admin"
     manager = "manager"
     sales_rep = "sales_rep"
+    # Office-wide support staff (IWS decision C2): sees and manages every lead, but cannot delete leads
+    # or manage user accounts.
+    back_office = "back_office"
 
 
 class LeadStatus(str, enum.Enum):
