@@ -12,6 +12,7 @@ import toast from 'react-hot-toast';
 import ScheduleAppointmentModal from '../components/modals/ScheduleAppointmentModal';
 import CreateTaskModal from '../components/modals/CreateTaskModal';
 import ClientTasksAppointments from '../components/common/ClientTasksAppointments';
+import ClientCalls from '../components/common/ClientCalls';
 import LeadUpdateRequestModal from '../components/modals/LeadUpdateRequestModal';
 
 const EVENT_STYLES = {
@@ -19,6 +20,7 @@ const EVENT_STYLES = {
   note:               { border: '#4CAF50', bg: 'rgba(76,175,80,0.07)',  icon: 'Note' },
   lead_created:       { border: '#9C27B0', bg: 'rgba(156,39,176,0.07)', icon: 'New' },
   appointment_booked: { border: '#FF9800', bg: 'rgba(255,152,0,0.07)',  icon: 'Appt' },
+  client_called:      { border: '#EF4444', bg: 'rgba(239,68,68,0.07)',  icon: 'Call' },
 };
 
 const ALL_STATUSES = [
@@ -345,6 +347,12 @@ export default function LeadDetailsPage() {
         return `Lead created from ${meta.source || 'unknown'}${meta.referred_by ? ` (Referred by ${meta.referred_by})` : ''}`;
       case 'appointment_booked':
         return `Appointment: ${meta.title || ''}${meta.mode ? ` · ${meta.mode.replace('_',' ')}` : ''}`;
+      case 'client_called':
+        return `Client called${meta.note ? ` — ${meta.note}` : ''} (logged by ${meta.logged_by || 'someone'})`;
+      case 'client_call_closed':
+        return `Closed without a meeting by ${meta.closed_by || 'someone'}: ${meta.reason || ''}`;
+      case 'lead_transferred':
+        return `Moved to ${meta.assigned_to || 'another RM'}${meta.reason ? ` — ${meta.reason}` : ''}`;
       default:
         return entry.event_type.replace(/_/g, ' ');
     }
@@ -520,6 +528,9 @@ export default function LeadDetailsPage() {
                 )}
               </div>
             )}
+
+            {/* Calls from this client: flagged if not met within 2 days (IWS meeting, 10 Dec 2026) */}
+            <ClientCalls leadId={id} refreshKey={listsKey} />
 
             {/* This client's tasks and appointments */}
             <ClientTasksAppointments leadId={id} refreshKey={listsKey} />

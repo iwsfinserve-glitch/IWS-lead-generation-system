@@ -20,6 +20,7 @@ Definitions
 - Last contacted: the latest of a note, email, WhatsApp message or appointment booked on the client, the
   client's "last contact" date, or the last meeting.
 - Not met in 6 months: never met, or last met more than 182 days ago.
+- Called, not met: the client called (logged on the client page) and nobody has met them within 2 days.
 - Days are counted in Indian time (UTC+5:30), the business's day.
 
 Activity (IWS call, 10 Dec 2026: "are the RMs actually sending emails and WhatsApp?")
@@ -43,13 +44,15 @@ from app.models.lead import Lead
 from app.models.user import User
 from app.models.whatsapp_message import MessageDirection, WhatsAppMessage
 from app.models.cover import RepCover
+from app.models.client_call import ClientCall
+from app.services.client_calls import MEET_WITHIN, call_rows, unmet_condition
 
 router = APIRouter(prefix="/team", tags=["Team dashboard"])
 
 IST = timezone(timedelta(hours=5, minutes=30))
 DAYS = 7
 NOT_MET_DAYS = 182
-CONTACT_EVENTS = ("note", "email_sent", "whatsapp_message", "appointment_booked")
+CONTACT_EVENTS = ("note", "email_sent", "whatsapp_message", "appointment_booked", "client_called")
 
 
 # ── Who may see whom ────────────────────────────────────────────────────────
@@ -193,7 +196,8 @@ async def team_overview(
     ids = [m.id for m in members]
     now = datetime.now(timezone.utc)
     six_months_ago = now - timedelta(days=NOT_MET_DAYS)
-    per = {m.id: {"appointments": [0] * DAYS, "tasks": [0] * DAYS, "overdue_tasks": 0, "clients": 0, "not_met_6_months": 0}
+    per = {m.id: {"appointments": [0] * DAYS, "tasks": [0] * DAYS, "overdue_tasks": 0, "clients": 0, "not_met_6_months": 0,
+                    "called_not_met": 0}
            for m in members}
 
     if ids:
@@ -221,6 +225,13 @@ async def team_overview(
         for uid, total, stale in rows:
             per[uid]["clients"] = total
             per[uid]["not_met_6_months"] = int(stale or 0)
+
+        for uid, n in (await db.execute(select(Lead.assigned_rep_id, func.count(ClientCall.id))
+                                        .join(ClientCall, ClientCall.lead_id == Lead.id)
+                                        .where(Lead.assigned_rep_id.in_(ids), unmet_condition(now),
+                                               ClientCall.called_at <= now - MEET_WITHIN)
+                                        .group_by(Lead.assigned_rep_id))).all():
+            per[uid]["called_not_met"] = n
 
     a_from, a_to, activity = await _activity(db, ids, first)
     cover = {i: {"away_until": None, "covered_by": None, "covering_for": []} for i in ids}
@@ -299,6 +310,10 @@ async def member_week(
         "days": list(days.values()),
         "overdue_tasks": [task_row(t, n) for t, n in overdue],
         "tasks_without_date": undated,
+        # clients who called and are still waiting for a meeting (overdue first)
+        "calls_waiting": sorted(
+            await call_rows(db, Lead.assigned_rep_id == member.id, unmet_condition(datetime.now(timezone.utc))),
+            key=lambda c: (c["state"] != "overdue", c["called_at"])),
     }
 
 

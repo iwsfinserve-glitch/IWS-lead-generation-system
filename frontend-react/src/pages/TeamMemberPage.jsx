@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Calendar, CheckSquare, AlertTriangle, Plus } from 'lucide-react';
+import { ArrowLeft, Calendar, CheckSquare, AlertTriangle, Plus, PhoneIncoming } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
 import CreateTaskModal from '../components/modals/CreateTaskModal';
 import { ActivityLine, WeekPicker } from '../components/team/TeamWeekOverview';
@@ -71,6 +71,27 @@ export default function TeamMemberPage() {
         {week && (
           <section className="glass-card" style={{ padding: '12px 16px', marginBottom: 16 }} aria-label="Activity" id="member-activity">
             <ActivityLine activity={week.activity} from={week.activity_from} to={week.activity_to} big />
+          </section>
+        )}
+
+        {/* Clients who called and are still waiting for a meeting (overdue first) */}
+        {week?.calls_waiting?.length > 0 && (
+          <section className="glass-card" style={{ padding: 16, marginBottom: 16 }} aria-label="Clients waiting for a meeting" id="member-calls-waiting">
+            <h2 style={{ margin: '0 0 8px', fontSize: '1.05rem', display: 'flex', gap: 6, alignItems: 'center' }}>
+              <PhoneIncoming size={16} /> Clients who called, waiting for a meeting ({week.calls_waiting.length})
+            </h2>
+            {week.calls_waiting.map((c) => (
+              <div key={c.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', padding: '6px 0', borderTop: '1px solid var(--border)', fontSize: '0.85rem' }}>
+                <span>
+                  <Link to={`/leads/${c.lead_id}`} style={{ fontWeight: 600 }}>{c.lead_name}</Link> called {formatDate(c.called_at)}
+                  {c.note && <span style={{ color: 'var(--text-muted)' }}> · {c.note}</span>}
+                  {c.next_booked && <span style={{ color: 'var(--text-muted)' }}> · meeting booked for {formatDate(c.next_booked)}</span>}
+                </span>
+                <span style={{ color: c.state === 'overdue' ? 'var(--danger)' : 'var(--warning)', fontWeight: c.state === 'overdue' ? 700 : 500 }}>
+                  {c.state === 'overdue' ? `Not met · ${c.days_waiting} days` : `Waiting · ${c.days_waiting || 0} day${c.days_waiting === 1 ? '' : 's'}`}
+                </span>
+              </div>
+            ))}
           </section>
         )}
 

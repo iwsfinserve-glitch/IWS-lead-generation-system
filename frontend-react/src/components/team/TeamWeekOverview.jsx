@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, AlertTriangle, UserX, Mail, MessageCircle, StickyNote, Handshake } from 'lucide-react';
+import { ChevronLeft, ChevronRight, AlertTriangle, UserX, Mail, MessageCircle, StickyNote, Handshake, PhoneIncoming } from 'lucide-react';
 import { getTeamOverview } from '../../api/teamApi';
 import { addDays, ago, formatDate, formatDay, formatWeek, todayIso } from '../../utils/dates';
 
@@ -101,7 +101,7 @@ export default function TeamWeekOverview({ compact = false }) {
         <div>
           <h2 style={{ margin: 0, fontSize: '1.1rem' }}>My team this week</h2>
           <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-            Appointments and tasks per day. A red day has nothing planned. Click a person to see their calendar and clients.
+            Appointments and tasks per day. A red day has nothing planned. Flags: clients who called and were not met within 2 days, overdue tasks, clients not met in 6 months. Click a person for details.
           </p>
         </div>
         <WeekPicker start={start} onChange={setStart} />
@@ -135,6 +135,11 @@ export default function TeamWeekOverview({ compact = false }) {
             ))}
             <ActivityLine activity={m.activity} from={data.activity_from} to={data.activity_to} />
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {m.called_not_met > 0 && (
+                <span className="badge badge-non-pot" style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
+                  <PhoneIncoming size={12} /> {m.called_not_met} called, not met
+                </span>
+              )}
               {m.overdue_tasks > 0 && (
                 <span className="badge badge-non-pot" style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>
                   <AlertTriangle size={12} /> {m.overdue_tasks} overdue

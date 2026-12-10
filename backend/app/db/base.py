@@ -19,6 +19,7 @@ from app.models.interaction import (
 from app.models.ai_insight import LeadAIInsight
 from app.models.whatsapp_message import WhatsAppMessage, MessageDirection, MessageStatus
 from app.models.cover import RepCover, RepCoverLead
+from app.models.client_call import ClientCall
 
 __all__ = [
     "Base",
@@ -38,4 +39,5 @@ __all__ = [
     "MessageStatus",
     "RepCover",
     "RepCoverLead",
+    "ClientCall",
 ]
