@@ -15,6 +15,7 @@ import ClientTasksAppointments from '../components/common/ClientTasksAppointment
 import ClientCalls from '../components/common/ClientCalls';
 import ClientNotes from '../components/common/ClientNotes';
 import LeadUpdateRequestModal from '../components/modals/LeadUpdateRequestModal';
+import { formatDate, formatTime } from '../utils/dates';
 
 const EVENT_STYLES = {
   status_change:      { border: '#2196F3', bg: 'rgba(33,150,243,0.07)', icon: 'Refresh' },
@@ -23,6 +24,17 @@ const EVENT_STYLES = {
   appointment_booked: { border: '#FF9800', bg: 'rgba(255,152,0,0.07)',  icon: 'Appt' },
   client_called:      { border: '#EF4444', bg: 'rgba(239,68,68,0.07)',  icon: 'Call' },
 };
+
+// Activity filters on the client page (client profile mock-up). Anything not listed falls under "Other".
+const ACTIVITY_GROUPS = [
+  { key: 'note',     label: 'Notes',          types: ['note', 'client_notes_updated'] },
+  { key: 'call',     label: 'Calls',          types: ['client_called', 'client_call_closed'] },
+  { key: 'meeting',  label: 'Meetings',       types: ['appointment_booked', 'appointment_updated', 'appointment_cancelled'] },
+  { key: 'email',    label: 'Emails',         types: ['email_sent'] },
+  { key: 'whatsapp', label: 'WhatsApp',       types: ['whatsapp_message'] },
+  { key: 'status',   label: 'Status changes', types: ['status_change'] },
+];
+const groupOf = (eventType) => ACTIVITY_GROUPS.find((g) => g.types.includes(eventType))?.key || 'other';
 
 const ALL_STATUSES = [
   { api: 'unassigned', label: 'Unassigned' },
@@ -149,6 +161,9 @@ export default function LeadDetailsPage() {
   const [timeline, setTimeline]   = useState([]);
   const [loading, setLoading]     = useState(true);
   const [note, setNote]           = useState('');
+  const [tab, setTab]             = useState('activity');   // activity | tasks | appointments
+  const [activityFilter, setActivityFilter] = useState('all');
+  const [counts, setCounts]       = useState({ tasks: 0, appointments: 0 });
   const [addingNote, setAddingNote] = useState(false);
   const [lastInteractionTime, setLastInteractionTime] = useState(null);
 
@@ -202,6 +217,7 @@ export default function LeadDetailsPage() {
       .catch(() => {});
   }, [id]);
 
+  const shownTimeline = activityFilter === 'all' ? timeline : timeline.filter((e) => groupOf(e.event_type) === activityFilter);
   const canUpdate = user && (isManagerOrAdmin || String(lead?.assigned_rep_id) === String(user.id));
 
   const handleSave = async () => {
@@ -538,12 +554,25 @@ export default function LeadDetailsPage() {
             {/* Calls from this client: flagged if not met within 2 days (IWS meeting, 10 Dec 2026) */}
             <ClientCalls leadId={id} refreshKey={listsKey} />
 
-            {/* This client's tasks and appointments */}
-            <ClientTasksAppointments leadId={id} refreshKey={listsKey} />
+            {/* Activity, tasks and appointments in one card with tabs (client profile mock-up) */}
+            <div className="glass-card" style={{ padding: 20 }} id="client-tabs">
+              <div role="tablist" aria-label="Client sections" style={{ display: 'flex', gap: 4, flexWrap: 'wrap', borderBottom: '1px solid var(--border)', marginBottom: 16 }}>
+                {[['activity', 'Activity'], ['tasks', `Tasks (${counts.tasks})`], ['appointments', `Appointments (${counts.appointments})`]].map(([key, label]) => (
+                  <button key={key} type="button" role="tab" aria-selected={tab === key} id={`client-tab-${key}`}
+                    onClick={() => setTab(key)}
+                    style={{ minHeight: 40, padding: '0 14px', border: 0, background: 'transparent', cursor: 'pointer', fontWeight: 700, fontSize: '0.9rem', marginBottom: -1,
+                      borderBottom: `3px solid ${tab === key ? 'var(--primary)' : 'transparent'}`, color: tab === key ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+                    {label}
+                  </button>
+                ))}
+              </div>
 
-            {/* Timeline */}
-            <div className="glass-card" style={{ padding: 20 }}>
-              <h3 style={{ marginBottom: 16, fontSize: '1rem' }}>Interaction History</h3>
+              {/* Kept mounted (hidden) on the Activity tab so the tab counts stay filled in */}
+              <div hidden={tab === 'activity'}>
+                <ClientTasksAppointments leadId={id} refreshKey={listsKey} only={tab === 'appointments' ? 'appointments' : 'tasks'} onCounts={setCounts} />
+              </div>
+
+              {tab === 'activity' && (<>
 
               {canUpdate && (
                 <div style={{ marginBottom: 20 }}>
@@ -560,11 +589,28 @@ export default function LeadDetailsPage() {
                 </div>
               )}
 
-              {timeline.length === 0 ? (
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>No timeline entries yet.</p>
+              {timeline.length > 0 && (
+                <div role="group" aria-label="Filter activity" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
+                  {[{ key: 'all', label: 'All' }, ...ACTIVITY_GROUPS, { key: 'other', label: 'Other' }].map((g) => {
+                    const n = g.key === 'all' ? timeline.length : timeline.filter((e) => groupOf(e.event_type) === g.key).length;
+                    if (n === 0 && g.key !== activityFilter) return null;
+                    const on = activityFilter === g.key;
+                    return (
+                      <button key={g.key} type="button" aria-pressed={on} onClick={() => setActivityFilter(g.key)} id={`activity-filter-${g.key}`}
+                        style={{ minHeight: 32, padding: '0 12px', borderRadius: 999, cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600,
+                          border: `1px solid ${on ? 'var(--primary)' : 'var(--border)'}`, background: on ? 'var(--primary)' : 'transparent', color: on ? '#fff' : 'var(--text-primary)' }}>
+                        {g.label} ({n})
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {shownTimeline.length === 0 ? (
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>{timeline.length === 0 ? 'No timeline entries yet.' : 'Nothing of this kind yet.'}</p>
               ) : (
                 <div className="timeline">
-                  {timeline.map((entry) => {
+                  {shownTimeline.map((entry) => {
                     const style = EVENT_STYLES[entry.event_type] || { border: '#999', bg: 'rgba(100,116,139,0.07)', icon: '•' };
                     const isNote = entry.event_type === 'note';
                     const canEdit = isNote && canUpdate && (entry.user_id === user?.id || isManagerOrAdmin);
@@ -575,7 +621,7 @@ export default function LeadDetailsPage() {
                           <span className="timeline-event-type" style={{ color: style.border }}>
                             {style.icon} {entry.event_type.replace(/_/g,' ')}
                           </span>
-                          <span className="timeline-ts">{entry.created_at?.slice(0,16).replace('T',' ')}</span>
+                          <span className="timeline-ts">{formatDate(entry.created_at)}, {formatTime(entry.created_at)}</span>
                         </div>
                         
                         {editingNoteId === entry.id ? (
@@ -633,6 +679,7 @@ export default function LeadDetailsPage() {
                   })}
                 </div>
               )}
+              </>)}
             </div>
           </div>
 
