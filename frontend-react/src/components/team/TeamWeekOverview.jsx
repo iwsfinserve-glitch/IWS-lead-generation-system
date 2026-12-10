@@ -120,7 +120,7 @@ export default function TeamWeekOverview({ compact = false }) {
             </div>
             <DayBars days={data.days} appointments={m.appointments} tasks={m.tasks} />
             <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-              {m.week_appointments} appointments · {m.week_tasks} tasks
+              {m.week_appointments} appointment{m.week_appointments === 1 ? '' : 's'} · {m.week_tasks} task{m.week_tasks === 1 ? '' : 's'}
               {m.free_days > 0 && <span style={{ color: 'var(--danger)', fontWeight: 600 }}> · {m.free_days} free day{m.free_days === 1 ? '' : 's'}</span>}
             </div>
             <ActivityLine activity={m.activity} from={data.activity_from} to={data.activity_to} />
