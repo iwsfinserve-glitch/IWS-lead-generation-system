@@ -69,7 +69,7 @@ export default function ClientCalls({ leadId, refreshKey, onChange }) {
         <h3 style={{ margin: 0, fontSize: '1rem', display: 'flex', gap: 6, alignItems: 'center' }}>
           <PhoneIncoming size={16} /> Client called {waiting.length > 0 && <span style={muted}>({waiting.length} waiting for a meeting)</span>}
         </h3>
-        {!open && <button className="btn btn-ghost btn-sm" onClick={() => setOpen(true)} id="client-call-log">Client called</button>}
+        {!open && <button className="btn btn-ghost btn-sm" onClick={() => setOpen(true)} id="client-call-log">+ Log a call</button>}
       </div>
 
       {open && (
