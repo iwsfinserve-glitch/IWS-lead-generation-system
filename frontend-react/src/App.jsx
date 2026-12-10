@@ -18,6 +18,7 @@ import UserDetailsPage  from './pages/UserDetailsPage';
 import UsersPage        from './pages/UsersPage';
 import MyTeamPage       from './pages/MyTeamPage';
 import TeamMemberPage   from './pages/TeamMemberPage';
+import LeaveCoverPage   from './pages/LeaveCoverPage';
 import LeadUpdateRequestsPage from './pages/LeadUpdateRequestsPage';
 import WhatsAppInbox from './pages/WhatsAppInbox';
 import WhatsAppWidget from './components/chat/WhatsAppWidget';
@@ -96,6 +97,7 @@ export default function App() {
             <Route path="/leads/:id"        element={<LeadDetailsPage />} />
             <Route path="/appointments"     element={<AppointmentsPage />} />
             <Route path="/tasks"            element={<TasksPage />} />
+            <Route path="/leave-cover"      element={<LeaveCoverPage />} />
             <Route path="/emails"           element={<EmailLeadsPage />} />
             <Route path="/chats"            element={<WhatsAppInbox />} />
             <Route path="/reports"          element={<ReportsPage />} />

@@ -42,6 +42,7 @@ from app.models.interaction import Appointment, LeadTimeline, Task
 from app.models.lead import Lead
 from app.models.user import User
 from app.models.whatsapp_message import MessageDirection, WhatsAppMessage
+from app.models.cover import RepCover
 
 router = APIRouter(prefix="/team", tags=["Team dashboard"])
 
@@ -222,6 +223,20 @@ async def team_overview(
             per[uid]["not_met_6_months"] = int(stale or 0)
 
     a_from, a_to, activity = await _activity(db, ids, first)
+    cover = {i: {"away_until": None, "covered_by": None, "covering_for": []} for i in ids}
+    if ids:
+        names = {m.id: m.name for m in members}
+        active = (await db.execute(select(RepCover).where(RepCover.status == "active", or_(
+            RepCover.away_user_id.in_(ids), RepCover.cover_user_id.in_(ids))))).scalars().all()
+        missing = {i for c in active for i in (c.away_user_id, c.cover_user_id)} - names.keys()
+        if missing:
+            names.update(dict((await db.execute(select(User.id, User.name).where(User.id.in_(missing)))).all()))
+        for c in active:
+            if c.away_user_id in cover:
+                cover[c.away_user_id].update(away_until=c.return_date.isoformat(), covered_by=names.get(c.cover_user_id))
+            if c.cover_user_id in cover:
+                cover[c.cover_user_id]["covering_for"].append(
+                    {"name": names.get(c.away_user_id), "until": c.return_date.isoformat()})
     days = [(first + timedelta(days=i)).isoformat() for i in range(DAYS)]
     return {
         "start": first.isoformat(), "days": days,
@@ -230,6 +245,7 @@ async def team_overview(
             "id": m.id, "name": m.name, "role": m.role.value,
             **per[m.id],
             "activity": activity[m.id],
+            **cover[m.id],
             "week_appointments": sum(per[m.id]["appointments"]),
             "week_tasks": sum(per[m.id]["tasks"]),
             "free_days": sum(1 for a, t in zip(per[m.id]["appointments"], per[m.id]["tasks"]) if a + t == 0),

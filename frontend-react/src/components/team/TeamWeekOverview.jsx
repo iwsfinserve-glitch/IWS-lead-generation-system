@@ -123,6 +123,16 @@ export default function TeamWeekOverview({ compact = false }) {
               {m.week_appointments} appointment{m.week_appointments === 1 ? '' : 's'} · {m.week_tasks} task{m.week_tasks === 1 ? '' : 's'}
               {m.free_days > 0 && <span style={{ color: 'var(--danger)', fontWeight: 600 }}> · {m.free_days} free day{m.free_days === 1 ? '' : 's'}</span>}
             </div>
+            {m.away_until && (
+              <div style={{ fontSize: '0.8rem', padding: '6px 8px', borderRadius: 6, background: 'rgba(245,158,11,0.12)' }}>
+                On leave until {formatDate(m.away_until)} · clients with {m.covered_by}
+              </div>
+            )}
+            {m.covering_for?.map((c) => (
+              <div key={c.name} style={{ fontSize: '0.8rem', padding: '6px 8px', borderRadius: 6, background: 'rgba(99,102,241,0.10)' }}>
+                Covering for {c.name} until {formatDate(c.until)}
+              </div>
+            ))}
             <ActivityLine activity={m.activity} from={data.activity_from} to={data.activity_to} />
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {m.overdue_tasks > 0 && (

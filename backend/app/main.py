@@ -19,12 +19,13 @@ from sqlalchemy.exc import SQLAlchemyError
 import sentry_sdk
 
 from app.core.config import settings
-from app.core.scheduler import scheduler, setup_scheduler, _reconcile_appointments_job, _reconcile_tasks_job
+from app.core.scheduler import scheduler, setup_scheduler, _reconcile_appointments_job, _reconcile_tasks_job, _end_due_covers_job
 from app.api.v1 import auth, sources, leads, appointments, tasks, reports
 from app.api.v1 import due_date_requests, notifications, lead_transfers, ai_insights
 from app.api.v1 import lead_update_requests, emails
 from app.api.v1 import whatsapp
 from app.api.v1 import team
+from app.api.v1 import covers
 
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
@@ -64,6 +65,7 @@ async def lifespan(app: FastAPI):
     # Fire reconcile immediately on startup to catch thresholds crossed while offline
     asyncio.ensure_future(_reconcile_appointments_job())
     asyncio.ensure_future(_reconcile_tasks_job())
+    asyncio.ensure_future(_end_due_covers_job())   # clients due back while the server was off
     yield
     scheduler.shutdown()
 
@@ -129,6 +131,7 @@ app.include_router(lead_update_requests.router, prefix="/api/v1")
 app.include_router(emails.router, prefix="/api/v1")
 app.include_router(whatsapp.router, prefix="/api/v1")
 app.include_router(team.router, prefix="/api/v1")
+app.include_router(covers.router, prefix="/api/v1")
 
 @app.get("/health", tags=["Health"])
 async def health_check():
