@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeft, Calendar, CheckSquare, AlertTriangle, Plus } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
 import CreateTaskModal from '../components/modals/CreateTaskModal';
-import { WeekPicker } from '../components/team/TeamWeekOverview';
+import { ActivityLine, WeekPicker } from '../components/team/TeamWeekOverview';
 import { getMemberClients, getMemberWeek } from '../api/teamApi';
 import { ago, formatDate, formatDay, formatTime, todayIso } from '../utils/dates';
 
@@ -67,6 +67,12 @@ export default function TeamMemberPage() {
             </button>
           </div>
         </div>
+
+        {week && (
+          <section className="glass-card" style={{ padding: '12px 16px', marginBottom: 16 }} aria-label="Activity" id="member-activity">
+            <ActivityLine activity={week.activity} from={week.activity_from} to={week.activity_to} big />
+          </section>
+        )}
 
         {/* Calendar: 7 days, appointments then tasks */}
         <section className="glass-card" style={{ padding: 16, marginBottom: 20 }} aria-label="Calendar">

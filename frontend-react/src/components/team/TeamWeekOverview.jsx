@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, AlertTriangle, UserX } from 'lucide-react';
+import { ChevronLeft, ChevronRight, AlertTriangle, UserX, Mail, MessageCircle, StickyNote, Handshake } from 'lucide-react';
 import { getTeamOverview } from '../../api/teamApi';
-import { addDays, formatDay, formatWeek, todayIso } from '../../utils/dates';
+import { addDays, ago, formatDate, formatDay, formatWeek, todayIso } from '../../utils/dates';
 
 /**
  * The manager's first view (IWS meeting, 10 Dec 2026): for each person in the team, how full their next
@@ -49,6 +49,38 @@ function DayBars({ days, appointments, tasks }) {
   );
 }
 
+/** "Last 7 days" or "1 – 7 Dec 2026": the period the activity counts cover. */
+const activityLabel = (from, to) => (to === todayIso() ? 'Last 7 days' : formatWeek(from));
+
+/**
+ * What the person actually did (IWS call, 10 Dec 2026): emails and WhatsApp messages sent from the CRM,
+ * notes written, meetings held, and when they last did anything. Zero is shown in red.
+ */
+export function ActivityLine({ activity, from, to, big = false }) {
+  const items = [
+    { icon: Mail, n: activity.emails, label: 'emails' },
+    { icon: MessageCircle, n: activity.whatsapp_sent, label: 'WhatsApp sent' },
+    { icon: StickyNote, n: activity.notes, label: 'notes' },
+    { icon: Handshake, n: activity.meetings_held, label: 'meetings' },
+  ];
+  const size = big ? 15 : 12;
+  return (
+    <div style={{ fontSize: big ? '0.9rem' : '0.78rem', color: 'var(--text-secondary)' }}>
+      <div style={{ color: 'var(--text-muted)', marginBottom: 3 }}>{activityLabel(from, to)} — done through the CRM</div>
+      <div style={{ display: 'flex', gap: big ? 16 : 10, flexWrap: 'wrap' }}>
+        {items.map(({ icon: Icon, n, label }) => (
+          <span key={label} title={label} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: n ? 'inherit' : 'var(--danger)', fontWeight: n ? 400 : 600 }}>
+            <Icon size={size} /> {n} {label}
+          </span>
+        ))}
+      </div>
+      <div style={{ marginTop: 3, color: 'var(--text-muted)' }}>
+        Last active: {activity.last_active ? `${formatDate(activity.last_active)} (${ago(activity.last_active)})` : 'no activity recorded'}
+      </div>
+    </div>
+  );
+}
+
 export default function TeamWeekOverview({ compact = false }) {
   const navigate = useNavigate();
   const [start, setStart] = useState(todayIso());
@@ -91,6 +123,7 @@ export default function TeamWeekOverview({ compact = false }) {
               {m.week_appointments} appointments · {m.week_tasks} tasks
               {m.free_days > 0 && <span style={{ color: 'var(--danger)', fontWeight: 600 }}> · {m.free_days} free day{m.free_days === 1 ? '' : 's'}</span>}
             </div>
+            <ActivityLine activity={m.activity} from={data.activity_from} to={data.activity_to} />
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {m.overdue_tasks > 0 && (
                 <span className="badge badge-non-pot" style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}>

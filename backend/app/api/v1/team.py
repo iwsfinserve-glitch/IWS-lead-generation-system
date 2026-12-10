@@ -21,6 +21,12 @@ Definitions
   client's "last contact" date, or the last meeting.
 - Not met in 6 months: never met, or last met more than 182 days ago.
 - Days are counted in Indian time (UTC+5:30), the business's day.
+
+Activity (IWS call, 10 Dec 2026: "are the RMs actually sending emails and WhatsApp?")
+- Emails sent from the CRM (not the automatic appointment confirmations), WhatsApp messages sent from the
+  RM's linked phone (outbound only), notes written and meetings held, over the chosen 7 days if they are in
+  the past, otherwise over the last 7 days. Only work done through the CRM can be counted.
+- Last active: the latest of any of those, or a status change on a client.
 """
 
 from datetime import date, datetime, time, timedelta, timezone
@@ -35,6 +41,7 @@ from app.models.enums import LeadStatus, UserRole
 from app.models.interaction import Appointment, LeadTimeline, Task
 from app.models.lead import Lead
 from app.models.user import User
+from app.models.whatsapp_message import MessageDirection, WhatsAppMessage
 
 router = APIRouter(prefix="/team", tags=["Team dashboard"])
 
@@ -89,6 +96,72 @@ def _ist_day(moment: datetime) -> date:
 
 def _today() -> date:
     return datetime.now(IST).date()
+
+
+# ── Activity: is the person actually working? ───────────────────────────────
+
+def _activity_window(first: date) -> tuple[date, date]:
+    """The chosen 7 days if they are over; otherwise the last 7 days up to today."""
+    today = _today()
+    if first + timedelta(days=DAYS - 1) < today:
+        return first, first + timedelta(days=DAYS - 1)
+    return today - timedelta(days=DAYS - 1), today
+
+
+async def _activity(db: AsyncSession, ids: list[int], first: date) -> tuple[date, date, dict[int, dict]]:
+    a_from, a_to = _activity_window(first)
+    t0 = datetime.combine(a_from, time.min, tzinfo=IST).astimezone(timezone.utc)
+    t1 = datetime.combine(a_to + timedelta(days=1), time.min, tzinfo=IST).astimezone(timezone.utc)
+    now = datetime.now(timezone.utc)
+    out = {i: {"emails": 0, "whatsapp_sent": 0, "notes": 0, "meetings_held": 0, "last_active": None} for i in ids}
+    if not ids:
+        return a_from, a_to, out
+
+    def seen(uid, moment):
+        if moment is None:
+            return
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        if out[uid]["last_active"] is None or moment > out[uid]["last_active"]:
+            out[uid]["last_active"] = moment
+
+    rows = (await db.execute(select(LeadTimeline.user_id, LeadTimeline.event_type, LeadTimeline.event_metadata)
+                             .where(LeadTimeline.user_id.in_(ids), LeadTimeline.event_type.in_(("email_sent", "note")),
+                                    LeadTimeline.created_at >= t0, LeadTimeline.created_at < t1))).all()
+    for uid, etype, meta in rows:
+        if etype == "note":
+            out[uid]["notes"] += 1
+        elif not (meta or {}).get("appointment_id"):      # automatic appointment confirmations are not the RM's work
+            out[uid]["emails"] += 1
+
+    for uid, n in (await db.execute(select(WhatsAppMessage.user_id, func.count(WhatsAppMessage.id)).where(
+            WhatsAppMessage.user_id.in_(ids), WhatsAppMessage.direction == MessageDirection.outbound,
+            WhatsAppMessage.timestamp >= t0, WhatsAppMessage.timestamp < t1).group_by(WhatsAppMessage.user_id))).all():
+        out[uid]["whatsapp_sent"] = n
+
+    for uid, n in (await db.execute(select(Appointment.user_id, func.count(Appointment.id)).where(
+            Appointment.user_id.in_(ids), Appointment.start_time >= t0, Appointment.start_time < t1,
+            Appointment.start_time <= now, Appointment.status != "cancelled").group_by(Appointment.user_id))).all():
+        out[uid]["meetings_held"] = n
+
+    # Last active, over all time
+    for uid, m in (await db.execute(select(LeadTimeline.user_id, func.max(LeadTimeline.created_at)).where(
+            LeadTimeline.user_id.in_(ids),
+            LeadTimeline.event_type.in_(("email_sent", "note", "status_change", "appointment_booked")))
+            .group_by(LeadTimeline.user_id))).all():
+        seen(uid, m)
+    for uid, m in (await db.execute(select(WhatsAppMessage.user_id, func.max(WhatsAppMessage.timestamp)).where(
+            WhatsAppMessage.user_id.in_(ids), WhatsAppMessage.direction == MessageDirection.outbound)
+            .group_by(WhatsAppMessage.user_id))).all():
+        seen(uid, m)
+    for uid, m in (await db.execute(select(Appointment.user_id, func.max(Appointment.start_time)).where(
+            Appointment.user_id.in_(ids), Appointment.start_time <= now, Appointment.status != "cancelled")
+            .group_by(Appointment.user_id))).all():
+        seen(uid, m)
+
+    for v in out.values():
+        v["last_active"] = v["last_active"].isoformat() if v["last_active"] else None
+    return a_from, a_to, out
 
 
 # ── Client contact facts ────────────────────────────────────────────────────
@@ -148,12 +221,15 @@ async def team_overview(
             per[uid]["clients"] = total
             per[uid]["not_met_6_months"] = int(stale or 0)
 
+    a_from, a_to, activity = await _activity(db, ids, first)
     days = [(first + timedelta(days=i)).isoformat() for i in range(DAYS)]
     return {
         "start": first.isoformat(), "days": days,
+        "activity_from": a_from.isoformat(), "activity_to": a_to.isoformat(),
         "members": [{
             "id": m.id, "name": m.name, "role": m.role.value,
             **per[m.id],
+            "activity": activity[m.id],
             "week_appointments": sum(per[m.id]["appointments"]),
             "week_tasks": sum(per[m.id]["tasks"]),
             "free_days": sum(1 for a, t in zip(per[m.id]["appointments"], per[m.id]["tasks"]) if a + t == 0),
@@ -199,9 +275,11 @@ async def member_week(
     undated = (await db.execute(select(func.count(Task.id)).where(
         Task.user_id == member.id, Task.status == "needsAction", Task.due.is_(None)))).scalar_one()
 
+    a_from, a_to, activity = await _activity(db, [member.id], first)
     return {
         "member": {"id": member.id, "name": member.name, "role": member.role.value},
         "start": first.isoformat(),
+        "activity_from": a_from.isoformat(), "activity_to": a_to.isoformat(), "activity": activity[member.id],
         "days": list(days.values()),
         "overdue_tasks": [task_row(t, n) for t, n in overdue],
         "tasks_without_date": undated,

@@ -22,7 +22,7 @@ from tests.conftest import auth_headers
 
 pytestmark = pytest.mark.asyncio
 
-START = date(2026, 12, 10)          # a fixed week: 10 to 16 December
+START = date.today() + timedelta(days=14)   # a week safely in the future, so nothing in it has "happened" yet
 NOON_IST_UTC_HOUR = 6               # 11:30 IST = 06:00 UTC
 
 
@@ -107,7 +107,7 @@ class TestWhoSeesWhom:
 class TestOverview:
     async def test_week_counts(self, client, manager_token, team):
         body = await get(client, manager_token, f"/api/v1/team/overview?start={START}")
-        assert body["days"][0] == "2026-12-10" and body["days"][-1] == "2026-12-16"
+        assert body["days"][0] == START.isoformat() and body["days"][-1] == (START + timedelta(days=6)).isoformat()
         m = body["members"][0]
         assert m["appointments"] == [2, 0, 0, 1, 0, 0, 0]
         assert m["tasks"] == [0, 1, 0, 0, 0, 0, 1]
@@ -122,10 +122,10 @@ class TestMemberWeek:
     async def test_items_on_the_right_day(self, client, manager_token, team):
         body = await get(client, manager_token, f"/api/v1/team/members/{team['rep'].id}/week?start={START}")
         days = {d["date"]: d for d in body["days"]}
-        assert [a["title"] for a in days["2026-12-10"]["appointments"]] == ["Thu A", "Thu B"]
-        assert days["2026-12-10"]["appointments"][0]["lead_name"] == "Recent Meeting"
-        assert [t["title"] for t in days["2026-12-11"]["tasks"]] == ["Fri task"]
-        assert days["2026-12-11"]["tasks"][0]["assigned_by_me"] is True
+        assert [a["title"] for a in days[START.isoformat()]["appointments"]] == ["Thu A", "Thu B"]
+        assert days[START.isoformat()]["appointments"][0]["lead_name"] == "Recent Meeting"
+        assert [t["title"] for t in days[(START + timedelta(days=1)).isoformat()]["tasks"]] == ["Fri task"]
+        assert days[(START + timedelta(days=1)).isoformat()]["tasks"][0]["assigned_by_me"] is True
         assert [t["title"] for t in body["overdue_tasks"]] == ["Late task"]
 
 
@@ -142,3 +142,44 @@ class TestMemberClients:
     async def test_filter_not_met_only(self, client, manager_token, team):
         body = await get(client, manager_token, f"/api/v1/team/members/{team['rep'].id}/clients?not_met_only=true")
         assert [c["name"] for c in body["items"]] == ["Never Met", "Long Ago"]
+
+
+class TestActivity:
+    """IWS call, 10 Dec 2026: is each RM actually emailing, messaging and meeting clients?"""
+
+    async def test_counts_only_the_rms_own_work(self, client, manager_token, team, db_session):
+        from app.models.whatsapp_message import MessageDirection, WhatsAppMessage
+        rep = team["rep"].id
+        past = date.today() - timedelta(days=30)                  # a finished week
+        inside, outside = at(past + timedelta(days=2)), at(past - timedelta(days=3))
+        db_session.add_all([
+            LeadTimeline(lead_id=team["never"], user_id=rep, event_type="email_sent", created_at=inside,
+                         event_metadata={"subject": "Your portfolio"}),
+            LeadTimeline(lead_id=team["never"], user_id=rep, event_type="email_sent", created_at=inside,      # automatic
+                         event_metadata={"appointment_id": 1, "subject": "Appointment confirmed"}),
+            LeadTimeline(lead_id=team["never"], user_id=rep, event_type="email_sent", created_at=outside,     # other week
+                         event_metadata={"subject": "Earlier"}),
+            LeadTimeline(lead_id=team["never"], user_id=rep, event_type="note", created_at=inside,
+                         event_metadata={"note": "Visited"}),
+            WhatsAppMessage(lead_id=team["never"], user_id=rep, sender_phone="1", receiver_phone="2",
+                            direction=MessageDirection.outbound, content="Hello", timestamp=inside),
+            WhatsAppMessage(lead_id=team["never"], user_id=rep, sender_phone="2", receiver_phone="1",          # client's reply
+                            direction=MessageDirection.inbound, content="Hi", timestamp=inside),
+            Appointment(lead_id=team["never"], user_id=rep, title="Held", start_time=inside, end_time=inside + timedelta(hours=1)),
+        ])
+        await db_session.commit()
+
+        body = await get(client, manager_token, f"/api/v1/team/overview?start={past}")
+        assert body["activity_from"] == past.isoformat()
+        act = body["members"][0]["activity"]
+        assert (act["emails"], act["whatsapp_sent"], act["notes"], act["meetings_held"]) == (1, 1, 1, 1)
+        assert act["last_active"] is not None
+
+        week = await get(client, manager_token, f"/api/v1/team/members/{rep}/week?start={past}")
+        assert week["activity"]["emails"] == 1
+
+    async def test_future_week_shows_the_last_7_days(self, client, manager_token, team):
+        body = await get(client, manager_token, f"/api/v1/team/overview?start={date.today() + timedelta(days=14)}")
+        # "today" is India's date on the server; allow for the test machine being on the other side of midnight
+        assert body["activity_to"] in {(date.today() + timedelta(days=d)).isoformat() for d in (-1, 0, 1)}
+        assert body["members"][0]["activity"]["notes"] == 1           # the fixture's note, written just now
