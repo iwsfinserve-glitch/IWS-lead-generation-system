@@ -70,8 +70,9 @@ export default function TeamMemberPage() {
 
         {/* Calendar: 7 days, appointments then tasks */}
         <section className="glass-card" style={{ padding: 16, marginBottom: 20 }} aria-label="Calendar">
-          <div style={{ overflowX: 'auto' }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, minmax(130px, 1fr))', gap: 8, minWidth: 920 }}>
+          <div>
+            {/* 7 columns on a wide screen; on a narrow one the days wrap onto more rows instead of widening the page. */}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 8 }}>
               {week?.days.map((d) => {
                 const empty = d.appointments.length + d.tasks.length === 0;
                 return (
