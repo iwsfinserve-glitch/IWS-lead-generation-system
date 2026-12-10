@@ -13,6 +13,7 @@ import ScheduleAppointmentModal from '../components/modals/ScheduleAppointmentMo
 import CreateTaskModal from '../components/modals/CreateTaskModal';
 import ClientTasksAppointments from '../components/common/ClientTasksAppointments';
 import ClientCalls from '../components/common/ClientCalls';
+import ClientNotes from '../components/common/ClientNotes';
 import LeadUpdateRequestModal from '../components/modals/LeadUpdateRequestModal';
 
 const EVENT_STYLES = {
@@ -351,6 +352,8 @@ export default function LeadDetailsPage() {
         return `Client called${meta.note ? ` — ${meta.note}` : ''} (logged by ${meta.logged_by || 'someone'})`;
       case 'client_call_closed':
         return `Closed without a meeting by ${meta.closed_by || 'someone'}: ${meta.reason || ''}`;
+      case 'client_notes_updated':
+        return `Client notes updated: ${(meta.changed || []).join(', ')}`;
       case 'lead_transferred':
         return `Moved to ${meta.assigned_to || 'another RM'}${meta.reason ? ` — ${meta.reason}` : ''}`;
       default:
@@ -441,6 +444,9 @@ export default function LeadDetailsPage() {
             )}
           </div>
         )}
+
+        {/* Lasting client notes: the RM edits, the manager reads (IWS meeting, 10 Dec 2026) */}
+        <ClientNotes leadId={id} onChange={() => getLeadTimeline(id).then(setTimeline).catch(() => {})} />
 
         {/* Two-column layout */}
         <div className="detail-grid">
