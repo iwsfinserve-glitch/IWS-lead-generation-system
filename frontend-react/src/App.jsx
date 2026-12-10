@@ -17,6 +17,7 @@ import ReportsPage      from './pages/ReportsPage';
 import UserDetailsPage  from './pages/UserDetailsPage';
 import UsersPage        from './pages/UsersPage';
 import MyTeamPage       from './pages/MyTeamPage';
+import TeamMemberPage   from './pages/TeamMemberPage';
 import LeadUpdateRequestsPage from './pages/LeadUpdateRequestsPage';
 import WhatsAppInbox from './pages/WhatsAppInbox';
 import WhatsAppWidget from './components/chat/WhatsAppWidget';
@@ -105,8 +106,13 @@ export default function App() {
             } />
             <Route path="/users/:id"        element={<UserDetailsPage />} />
             <Route path="/my-team"          element={
-              <ProtectedRoute roles={['manager']}>
+              <ProtectedRoute roles={['manager', 'admin', 'back_office']}>
                 <MyTeamPage />
+              </ProtectedRoute>
+            } />
+            <Route path="/my-team/:id"      element={
+              <ProtectedRoute roles={['manager', 'admin', 'back_office']}>
+                <TeamMemberPage />
               </ProtectedRoute>
             } />
             <Route path="/lead-update-requests" element={

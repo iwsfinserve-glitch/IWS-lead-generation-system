@@ -73,7 +73,7 @@ function LogoutConfirmModal({ onConfirm, onCancel }) {
 }
 
 export default function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse }) {
-  const { user, logout, isManager, isManagerOrAdmin } = useAuth();
+  const { user, logout, isManagerOrAdmin } = useAuth();
   const navigate = useNavigate();
   const [pendingUpdateCount, setPendingUpdateCount] = useState(0);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -189,7 +189,7 @@ export default function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse
                 </NavLink>
               ))}
 
-              {isManager && managerItems.map(({ to, icon: Icon, label }) => (
+              {managerItems.map(({ to, icon: Icon, label }) => (
                 <NavLink
                   key={to}
                   to={to}

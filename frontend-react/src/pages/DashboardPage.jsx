@@ -5,6 +5,7 @@ import MetricCard from '../components/common/MetricCard';
 import LeadCard from '../components/cards/LeadCard';
 import { getLeadsSummary, getSources } from '../api/leadsApi';
 import useLeadPreview from '../hooks/useLeadPreview';
+import TeamWeekOverview from '../components/team/TeamWeekOverview';
 import { getAppointments } from '../api/appointmentsApi';
 import { getTasksPage } from '../api/tasksApi';
 import { getUsers } from '../api/usersApi';
@@ -302,6 +303,10 @@ function ManagerDashboard() {
 
   return (
     <>
+      {/* The manager's first view (IWS meeting, 10 Dec 2026): is everyone's week full, is anything overdue,
+          is any client being neglected? Click a person for their calendar and clients. */}
+      <TeamWeekOverview compact />
+
       <div className="metrics-grid">
         <MetricCard label="My Clients"   value={totalLeads}  icon={Target} />
         <MetricCard label="Potential"  value={potential}     icon={TrendingUp} color="var(--accent)" />
@@ -309,30 +314,6 @@ function ManagerDashboard() {
         <MetricCard label="Converted"  value={converted}     icon={CheckSquare} color="var(--success)" />
         <MetricCard label="My Team"    value={teamSize}      icon={Users} color="var(--primary-light)"
           onClick={() => navigate('/my-team')} style={{ cursor: 'pointer' }} />
-      </div>
-
-      {/* Quick link to My Team */}
-      <div
-        className="glass-card"
-        style={{
-          padding: '14px 20px', marginBottom: 24, display: 'flex', alignItems: 'center',
-          justifyContent: 'space-between', cursor: 'pointer',
-          background: 'linear-gradient(135deg, rgba(99,102,241,0.08), rgba(139,92,246,0.08))',
-          border: '1px solid rgba(99,102,241,0.2)',
-        }}
-        onClick={() => navigate('/my-team')}
-        id="dashboard-my-team-link"
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <Users size={18} color="var(--primary)" />
-          <div>
-            <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>My Sales Team</div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              View your {teamSize} direct report{teamSize !== 1 ? 's' : ''}, their leads and performance
-            </div>
-          </div>
-        </div>
-        <ChevronRight size={16} color="var(--text-muted)" />
       </div>
 
       <div className="dashboard-grid">

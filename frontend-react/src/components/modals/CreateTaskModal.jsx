@@ -6,7 +6,7 @@ import { createTask } from '../../api/tasksApi';
 import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
 
-export default function CreateTaskModal({ leadId, onClose, onCreated }) {
+export default function CreateTaskModal({ leadId, defaultAssigneeId, onClose, onCreated }) {
   const { isManagerOrAdmin, user } = useAuth();
   const [reps, setReps]   = useState([]);
   const [form, setForm] = useState({
@@ -15,7 +15,7 @@ export default function CreateTaskModal({ leadId, onClose, onCreated }) {
     notes: '',
     due: '',
     due_time: '',
-    assigned_to_id: '',
+    assigned_to_id: defaultAssigneeId ? String(defaultAssigneeId) : '',   // e.g. opened from a team member's page
     priority: 'medium',
   });
   const [saving, setSaving] = useState(false);
