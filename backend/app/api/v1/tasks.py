@@ -9,7 +9,7 @@ from sqlalchemy import select, or_, case, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
-from app.db.base import User, Task, Lead
+from app.db.base import User, Task, Lead, LeadTimeline
 from app.schemas.task import TaskCreate, TaskRead, TaskUpdate, TaskSelfCreate, TaskPage
 from app.api.dependencies import get_current_user, require_roles
 from app.api.lead_access import ensure_can_view_lead
@@ -248,6 +248,8 @@ async def update_task(
     update_data = payload.model_dump(exclude_unset=True)
     old_status = task.status
     cancel_reason = (update_data.pop("cancel_reason", None) or "").strip()
+    outcome = (update_data.pop("outcome", None) or "").strip() or None
+    outcome_type = update_data.pop("outcome_type", None)
 
     if update_data.get("lead_id") is not None:
         await _check_task_lead(db, update_data["lead_id"], current_user)
@@ -286,6 +288,19 @@ async def update_task(
         task.completed_at = datetime.now(timezone.utc)
     elif "status" in update_data and update_data["status"] == "needsAction":
         task.completed_at = None
+
+    # A client's task, done or cancelled, goes on the client's Activity (client profile mock-up), with
+    # what happened if the person said, so there is no second entry to make.
+    if task.lead_id and new_status in ("completed", "cancelled") and new_status != old_status:
+        meta = {"task_id": task.id, "title": task.title, "by": current_user.name}
+        if new_status == "completed":
+            event = "task_completed"
+            if outcome:
+                meta.update(outcome=outcome, outcome_type=outcome_type or "note")
+        else:
+            event = "task_cancelled"
+            meta["reason"] = task.cancel_reason
+        db.add(LeadTimeline(lead_id=task.lead_id, user_id=current_user.id, event_type=event, event_metadata=meta))
 
     await db.commit()
     await db.refresh(task)

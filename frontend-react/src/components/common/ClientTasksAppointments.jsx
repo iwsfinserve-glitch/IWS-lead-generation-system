@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
+import toast from 'react-hot-toast';
+import { useAuth } from '../../context/AuthContext';
 import { formatDate, formatTime } from '../../utils/dates';
 import { Link } from 'react-router-dom';
 import { Calendar, CheckSquare } from 'lucide-react';
-import { getTasks } from '../../api/tasksApi';
+import { getTasks, updateTask } from '../../api/tasksApi';
 import { getAppointments } from '../../api/appointmentsApi';
 
 /**
@@ -16,14 +18,25 @@ import { getAppointments } from '../../api/appointmentsApi';
  * Inside the client page's tabs (client profile mock-up): `only` = 'tasks' | 'appointments' shows one list
  * without its own card, and `onCounts({ tasks, appointments })` reports the pending / upcoming numbers
  * for the tab labels.
+ *
+ * "Done → what happened?" (mock-up): Done on a pending task asks what happened; the answer is saved to the
+ * client's Activity together with the task, so there is no second entry to make. `onTaskDone` lets the page
+ * reload its Activity.
  */
+const OUTCOME_TYPES = [['meeting', 'Meeting'], ['call', 'Call'], ['whatsapp', 'WhatsApp'], ['email', 'Email'], ['note', 'Note']];
 const PRIORITY_LABEL = { high: 'High', medium: 'Medium', low: 'Low' };
 const SHOW_DONE = 5;   // most recent finished tasks / past appointments shown
 
 const when = (iso) => `${formatDate(iso)}, ${formatTime(iso)}`;
 
-export default function ClientTasksAppointments({ leadId, refreshKey, only, onCounts }) {
+export default function ClientTasksAppointments({ leadId, refreshKey, only, onCounts, onTaskDone }) {
+  const { user, isSalesRep } = useAuth();
   const [tasks, setTasks] = useState([]);
+  const [completing, setCompleting] = useState(null);   // the task being marked done
+  const [outcome, setOutcome] = useState('');
+  const [outcomeType, setOutcomeType] = useState('meeting');
+  const [saving, setSaving] = useState(false);
+  const [reload, setReload] = useState(0);
   const [appts, setAppts] = useState([]);
   const [error, setError] = useState('');
 
@@ -33,7 +46,7 @@ export default function ClientTasksAppointments({ leadId, refreshKey, only, onCo
       .then(([t, a]) => { if (!cancelled) { setTasks(t); setAppts(a); setError(''); } })
       .catch(() => { if (!cancelled) setError('Could not load this client\'s tasks and appointments.'); });
     return () => { cancelled = true; };
-  }, [leadId, refreshKey]);
+  }, [leadId, refreshKey, reload]);
 
   const pending  = tasks.filter((t) => t.status === 'needsAction');
   const finished = tasks.filter((t) => t.status !== 'needsAction')
@@ -46,6 +59,23 @@ export default function ClientTasksAppointments({ leadId, refreshKey, only, onCo
   useEffect(() => {
     onCounts?.({ tasks: pending.length, appointments: upcoming.length });
   }, [pending.length, upcoming.length, onCounts]);
+
+  const canComplete = (t) => !isSalesRep || t.user_id === user?.id;
+  const finish = async (withNote) => {
+    setSaving(true);
+    try {
+      const body = { status: 'completed' };
+      if (withNote) { body.outcome = outcome.trim(); body.outcome_type = outcomeType; }
+      await updateTask(completing.id, body);
+      toast.success(withNote ? 'Done, and saved to Activity' : 'Task done');
+      setCompleting(null); setOutcome(''); setReload((k) => k + 1); onTaskDone?.();
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      toast.error(typeof detail === 'string' ? detail : 'Could not mark the task done');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const row = { display: 'flex', justifyContent: 'space-between', gap: 8, padding: '8px 0', borderBottom: '1px solid var(--border)', fontSize: '0.85rem' };
   const muted = { color: 'var(--text-muted)', fontSize: '0.78rem' };
@@ -62,12 +92,42 @@ export default function ClientTasksAppointments({ leadId, refreshKey, only, onCo
             <CheckSquare size={14} /> Tasks <span style={muted}>({pending.length} pending)</span>
           </div>
           {pending.length === 0 && finished.length === 0 && <p style={muted}>No tasks for this client yet.</p>}
+          {completing && (
+            <form role="group" aria-labelledby="task-done-h" id="task-done-form"
+              onSubmit={(e) => { e.preventDefault(); if (outcome.trim()) finish(true); else toast.error('Write what happened, or use "Mark done without a note"'); }}
+              style={{ border: '1px solid rgba(99,102,241,0.4)', background: 'rgba(99,102,241,0.06)', borderRadius: 10, padding: 14, margin: '8px 0', display: 'grid', gap: 10 }}>
+              <div id="task-done-h" style={{ fontWeight: 700, fontSize: '0.9rem' }}>Done: {completing.title}. What happened?</div>
+              <div style={muted}>Saved to Activity together with the task, so there is no second entry to make.</div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'minmax(120px, 160px) 1fr', gap: 10 }}>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label" htmlFor="task-done-type">Type</label>
+                  <select className="form-select" id="task-done-type" value={outcomeType} onChange={(e) => setOutcomeType(e.target.value)}>
+                    {OUTCOME_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  </select>
+                </div>
+                <div className="form-group" style={{ margin: 0 }}>
+                  <label className="form-label" htmlFor="task-done-outcome">What happened</label>
+                  <input className="form-input" id="task-done-outcome" maxLength={500} autoFocus value={outcome} onChange={(e) => setOutcome(e.target.value)}
+                    placeholder="e.g. Sent the factsheet on WhatsApp; she will read it before Thursday" />
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setCompleting(null)} disabled={saving}>Cancel</button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => finish(false)} disabled={saving} id="task-done-skip">Mark done without a note</button>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={saving} id="task-done-save">{saving ? 'Saving…' : 'Save to activity'}</button>
+              </div>
+            </form>
+          )}
           {pending.map((t) => (
             <div key={t.id} style={row}>
               <span style={{ fontWeight: 600 }}>{t.title}</span>
               <span style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
                 {t.priority && <span className={`badge badge-priority-${t.priority}`}>{PRIORITY_LABEL[t.priority]}</span>}
                 <span style={muted}>{t.due ? `Due ${t.due}` : 'No date'}</span>
+                {canComplete(t) && completing?.id !== t.id && (
+                  <button type="button" className="btn btn-ghost btn-sm" id={`task-done-${t.id}`}
+                    onClick={() => { setCompleting(t); setOutcome(''); }}>Done</button>
+                )}
               </span>
             </div>
           ))}

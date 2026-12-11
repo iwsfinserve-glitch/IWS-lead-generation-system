@@ -23,6 +23,7 @@ const EVENT_STYLES = {
   lead_created:       { border: '#9C27B0', bg: 'rgba(156,39,176,0.07)', icon: 'New' },
   appointment_booked: { border: '#FF9800', bg: 'rgba(255,152,0,0.07)',  icon: 'Appt' },
   client_called:      { border: '#EF4444', bg: 'rgba(239,68,68,0.07)',  icon: 'Call' },
+  task_completed:     { border: '#10B981', bg: 'rgba(16,185,129,0.07)', icon: 'Done' },
 };
 
 // Activity filters on the client page (client profile mock-up). Anything not listed falls under "Other".
@@ -32,9 +33,14 @@ const ACTIVITY_GROUPS = [
   { key: 'meeting',  label: 'Meetings',       types: ['appointment_booked', 'appointment_updated', 'appointment_cancelled'] },
   { key: 'email',    label: 'Emails',         types: ['email_sent'] },
   { key: 'whatsapp', label: 'WhatsApp',       types: ['whatsapp_message'] },
+  { key: 'task',     label: 'Tasks',          types: ['task_completed', 'task_cancelled'] },
   { key: 'status',   label: 'Status changes', types: ['status_change'] },
 ];
-const groupOf = (eventType) => ACTIVITY_GROUPS.find((g) => g.types.includes(eventType))?.key || 'other';
+// A task done with "what happened" counts as that kind of contact (a call, a meeting…); other task entries are Tasks.
+const OUTCOME_GROUP = { meeting: 'meeting', call: 'call', whatsapp: 'whatsapp', email: 'email', note: 'note' };
+const OUTCOME_LABEL = { meeting: 'Meeting', call: 'Call', whatsapp: 'WhatsApp', email: 'Email', note: 'Note' };
+const groupOf = (entry) => (entry.event_type === 'task_completed' && OUTCOME_GROUP[entry.event_metadata?.outcome_type])
+  || ACTIVITY_GROUPS.find((g) => g.types.includes(entry.event_type))?.key || 'other';
 
 const ALL_STATUSES = [
   { api: 'unassigned', label: 'Unassigned' },
@@ -217,7 +223,7 @@ export default function LeadDetailsPage() {
       .catch(() => {});
   }, [id]);
 
-  const shownTimeline = activityFilter === 'all' ? timeline : timeline.filter((e) => groupOf(e.event_type) === activityFilter);
+  const shownTimeline = activityFilter === 'all' ? timeline : timeline.filter((e) => groupOf(e) === activityFilter);
   const canUpdate = user && (isManagerOrAdmin || String(lead?.assigned_rep_id) === String(user.id));
 
   const handleSave = async () => {
@@ -368,6 +374,12 @@ export default function LeadDetailsPage() {
         return `Client called${meta.note ? ` — ${meta.note}` : ''} (logged by ${meta.logged_by || 'someone'})`;
       case 'client_call_closed':
         return `Closed without a meeting by ${meta.closed_by || 'someone'}: ${meta.reason || ''}`;
+      case 'task_completed':
+        return meta.outcome
+          ? `${OUTCOME_LABEL[meta.outcome_type] || 'Note'}: ${meta.outcome} (completed with the task "${meta.title}")`
+          : `Task done: ${meta.title}`;
+      case 'task_cancelled':
+        return `Task cancelled: ${meta.title}${meta.reason ? ` — reason: ${meta.reason}` : ''}`;
       case 'client_notes_updated':
         return `Client notes updated: ${(meta.changed || []).join(', ')}`;
       case 'lead_transferred':
@@ -569,7 +581,8 @@ export default function LeadDetailsPage() {
 
               {/* Kept mounted (hidden) on the Activity tab so the tab counts stay filled in */}
               <div hidden={tab === 'activity'}>
-                <ClientTasksAppointments leadId={id} refreshKey={listsKey} only={tab === 'appointments' ? 'appointments' : 'tasks'} onCounts={setCounts} />
+                <ClientTasksAppointments leadId={id} refreshKey={listsKey} only={tab === 'appointments' ? 'appointments' : 'tasks'} onCounts={setCounts}
+                  onTaskDone={() => getLeadTimeline(id).then(setTimeline).catch(() => {})} />
               </div>
 
               {tab === 'activity' && (<>
@@ -592,7 +605,7 @@ export default function LeadDetailsPage() {
               {timeline.length > 0 && (
                 <div role="group" aria-label="Filter activity" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
                   {[{ key: 'all', label: 'All' }, ...ACTIVITY_GROUPS, { key: 'other', label: 'Other' }].map((g) => {
-                    const n = g.key === 'all' ? timeline.length : timeline.filter((e) => groupOf(e.event_type) === g.key).length;
+                    const n = g.key === 'all' ? timeline.length : timeline.filter((e) => groupOf(e) === g.key).length;
                     if (n === 0 && g.key !== activityFilter) return null;
                     const on = activityFilter === g.key;
                     return (
