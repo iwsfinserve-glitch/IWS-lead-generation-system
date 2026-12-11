@@ -3,7 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Calendar, Edit, Lock, Mail, MapPin, Phone, Trash2, User } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
 import { StatusBadge, STATUS_DISPLAY, STATUS_COLOR } from '../components/common/StatusBadge';
-import { getLead, getLeadTimeline, addTimelineNote, updateTimelineNote, updateLead, deleteLead, claimLead, getLeadUpdateRequests } from '../api/leadsApi';
+import { getLead, getLeadTimeline, addTimelineNote, updateTimelineNote, correctTimelineTime, updateLead, deleteLead, claimLead, getLeadUpdateRequests } from '../api/leadsApi';
 import { getLeadAIScore, triggerLeadAIScore, getLeadAIContactTiming, triggerLeadAIContactTiming } from '../api/aiApi';
 
 import { createLeadTransfer, createDirectLeadTransfer, getTransferTargets } from '../api/usersApi';
@@ -39,6 +39,15 @@ const ACTIVITY_GROUPS = [
 // A task done with "what happened" counts as that kind of contact (a call, a meeting…); other task entries are Tasks.
 const OUTCOME_GROUP = { meeting: 'meeting', call: 'call', whatsapp: 'whatsapp', email: 'email', note: 'note' };
 const OUTCOME_LABEL = { meeting: 'Meeting', call: 'Call', whatsapp: 'WhatsApp', email: 'Email', note: 'Note' };
+// Time corrections (mock-up): an entry's real time is `occurred_at` if someone corrected it, else when it was logged.
+const CORRECTABLE = ['note', 'task_completed'];
+const whenOf = (entry) => entry.event_metadata?.occurred_at || entry.created_at;
+const toLocalInput = (iso) => {           // ISO → the "YYYY-MM-DDTHH:mm" a datetime-local box wants, in local time
+  const d = new Date(iso);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
 const groupOf = (entry) => (entry.event_type === 'task_completed' && OUTCOME_GROUP[entry.event_metadata?.outcome_type])
   || ACTIVITY_GROUPS.find((g) => g.types.includes(entry.event_type))?.key || 'other';
 
@@ -174,6 +183,7 @@ export default function LeadDetailsPage() {
   const [lastInteractionTime, setLastInteractionTime] = useState(null);
 
   const [editingNoteId, setEditingNoteId] = useState(null);
+  const [fixing, setFixing] = useState(null);   // { id, when, reason } while correcting an entry's time
   const [editingNoteText, setEditingNoteText] = useState('');
   const [savingNoteId, setSavingNoteId] = useState(null);
 
@@ -223,7 +233,21 @@ export default function LeadDetailsPage() {
       .catch(() => {});
   }, [id]);
 
-  const shownTimeline = activityFilter === 'all' ? timeline : timeline.filter((e) => groupOf(e) === activityFilter);
+  const shownTimeline = (activityFilter === 'all' ? timeline : timeline.filter((e) => groupOf(e) === activityFilter))
+    .slice().sort((a, b) => new Date(whenOf(b)) - new Date(whenOf(a)));   // by when it happened
+
+  const saveTimeFix = async () => {
+    if (!fixing.when) { toast.error('Pick the date and time it happened'); return; }
+    if (fixing.reason.trim().length < 5) { toast.error('Please give a reason (at least 5 characters)'); return; }
+    try {
+      const updated = await correctTimelineTime(id, fixing.id, { occurred_at: new Date(fixing.when).toISOString(), reason: fixing.reason.trim() });
+      setTimeline((t) => t.map((e) => (e.id === updated.id ? updated : e)));
+      setFixing(null); toast.success('Time corrected');
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      toast.error(typeof detail === 'string' ? detail : 'Could not correct the time');
+    }
+  };
   const canUpdate = user && (isManagerOrAdmin || String(lead?.assigned_rep_id) === String(user.id));
 
   const handleSave = async () => {
@@ -634,7 +658,7 @@ export default function LeadDetailsPage() {
                           <span className="timeline-event-type" style={{ color: style.border }}>
                             {style.icon} {entry.event_type.replace(/_/g,' ')}
                           </span>
-                          <span className="timeline-ts">{formatDate(entry.created_at)}, {formatTime(entry.created_at)}</span>
+                          <span className="timeline-ts">{formatDate(whenOf(entry))}, {formatTime(whenOf(entry))}</span>
                         </div>
                         
                         {editingNoteId === entry.id ? (
@@ -672,6 +696,14 @@ export default function LeadDetailsPage() {
                                 {entry.user_name ? `by ${entry.user_name}` : (entry.event_metadata?.added_by || entry.event_metadata?.created_by ? `by ${entry.event_metadata.added_by || entry.event_metadata.created_by}` : '')}
                                 {entry.event_metadata?.edited_at && ' (edited)'}
                               </div>
+                              <span style={{ display: 'flex', gap: 4 }}>
+                              {CORRECTABLE.includes(entry.event_type) && (entry.user_id === user?.id || isManagerOrAdmin) && fixing?.id !== entry.id && (
+                                <button className="btn btn-ghost btn-sm" style={{ padding: '2px 6px', height: 'auto', fontSize: '0.75rem' }}
+                                  id={`timeline-fix-${entry.id}`}
+                                  onClick={() => setFixing({ id: entry.id, when: toLocalInput(whenOf(entry)), reason: '' })}>
+                                  Correct time
+                                </button>
+                              )}
                               {canEdit && (
                                 <button 
                                   className="btn btn-ghost btn-sm" 
@@ -684,7 +716,31 @@ export default function LeadDetailsPage() {
                                   <Edit size={12} style={{ marginRight: 4 }} /> Edit
                                 </button>
                               )}
+                              </span>
                             </div>
+                            {(entry.event_metadata?.time_corrections || []).map((c) => (
+                              <div key={c.at} style={{ fontSize: '0.75rem', color: 'var(--warning)', marginTop: 2 }}>
+                                Time corrected by {c.by} · was {formatDate(c.was)}, {formatTime(c.was)} · reason: {c.reason}
+                              </div>
+                            ))}
+                            {fixing?.id === entry.id && (
+                              <div role="group" aria-label="Correct the time" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8, marginTop: 8, alignItems: 'end' }}>
+                                <div className="form-group" style={{ margin: 0 }}>
+                                  <label className="form-label" htmlFor="timeline-fix-when">When it really happened</label>
+                                  <input type="datetime-local" className="form-input" id="timeline-fix-when" value={fixing.when}
+                                    max={toLocalInput(new Date().toISOString())} onChange={(e) => setFixing({ ...fixing, when: e.target.value })} />
+                                </div>
+                                <div className="form-group" style={{ margin: 0 }}>
+                                  <label className="form-label" htmlFor="timeline-fix-reason">Reason</label>
+                                  <input className="form-input" id="timeline-fix-reason" maxLength={300} placeholder="e.g. Logged the next morning"
+                                    value={fixing.reason} onChange={(e) => setFixing({ ...fixing, reason: e.target.value })} />
+                                </div>
+                                <div style={{ display: 'flex', gap: 6 }}>
+                                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFixing(null)}>Cancel</button>
+                                  <button type="button" className="btn btn-primary btn-sm" onClick={saveTimeFix} id="timeline-fix-save">Save time</button>
+                                </div>
+                              </div>
+                            )}
                           </>
                         )}
                       </div>

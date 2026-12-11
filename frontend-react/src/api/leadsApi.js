@@ -31,6 +31,10 @@ export const addTimelineNote = (id, data) =>
 export const updateTimelineNote = (id, entryId, data) =>
   api.patch(`/leads/${id}/timeline/${entryId}`, data).then((r) => r.data);
 
+// Correct when a note / task outcome really happened, with a reason (client profile mock-up)
+export const correctTimelineTime = (id, entryId, data) =>
+  api.post(`/leads/${id}/timeline/${entryId}/time`, data).then((r) => r.data);
+
 export const getLeadsSummary = (params = {}) =>
   api.get('/leads/summary', { params }).then((r) => r.data);
 

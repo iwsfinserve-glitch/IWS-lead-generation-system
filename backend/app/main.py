@@ -28,6 +28,7 @@ from app.api.v1 import team
 from app.api.v1 import covers
 from app.api.v1 import client_calls
 from app.api.v1 import client_notes
+from app.api.v1 import timeline_time
 
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.util import get_remote_address
@@ -137,6 +138,7 @@ app.include_router(team.router, prefix="/api/v1")
 app.include_router(covers.router, prefix="/api/v1")
 app.include_router(client_calls.router, prefix="/api/v1")
 app.include_router(client_notes.router, prefix="/api/v1")
+app.include_router(timeline_time.router, prefix="/api/v1")
 
 @app.get("/health", tags=["Health"])
 async def health_check():
