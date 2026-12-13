@@ -10,6 +10,7 @@ import CancelTaskModal from '../components/modals/CancelTaskModal';
 import { getTasksPage, updateTask, getDueDateRequests, updateDueDateRequest } from '../api/tasksApi';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
+import { formatDate, formatDateTime } from '../utils/dates';
 
 const PAGE_SIZE = 15;
 const TAB_STATUS = { pending: 'needsAction', completed: 'completed', cancelled: 'cancelled' };
@@ -26,7 +27,7 @@ function TaskCard({ task, onComplete, onExtend, onEdit, onCancel, onReopen, isMa
   const isOverdue   = isPending && targetEnd && targetEnd < new Date();
 
   const formattedEndTime = task.end_time
-    ? new Date(task.end_time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
+    ? formatDateTime(task.end_time)
     : null;
 
   return (
@@ -48,7 +49,7 @@ function TaskCard({ task, onComplete, onExtend, onEdit, onCancel, onReopen, isMa
           {formattedEndTime ? (
             <span>⏰ End: {formattedEndTime}</span>
           ) : task.due ? (
-            <span style={{display:'flex', gap:4, alignItems:'center'}}><Calendar size={14}/> Due: {task.due}</span>
+            <span style={{display:'flex', gap:4, alignItems:'center'}}><Calendar size={14}/> Due: {formatDate(task.due)}</span>
           ) : null}
           {task.lead_id && task.lead_name && (
             <Link to={`/leads/${task.lead_id}`} style={{ fontWeight: 600, color: 'var(--primary-light)' }} id={`task-lead-${task.id}`}>
@@ -61,7 +62,7 @@ function TaskCard({ task, onComplete, onExtend, onEdit, onCancel, onReopen, isMa
         {task.notes && <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 6, fontStyle: 'italic' }}>{task.notes}</div>}
         {isCancelled && task.cancel_reason && (
           <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 6 }}>
-            Cancelled{task.cancelled_at ? ` on ${new Date(task.cancelled_at).toLocaleDateString()}` : ''}: {task.cancel_reason}
+            Cancelled{task.cancelled_at ? ` on ${formatDate(task.cancelled_at)}` : ''}: {task.cancel_reason}
           </div>
         )}
       </div>
@@ -104,8 +105,8 @@ function TaskCard({ task, onComplete, onExtend, onEdit, onCancel, onReopen, isMa
 
 function ExtRequestCard({ req, onApprove, onReject }) {
   const reqTimeStr = req.requested_end_time
-    ? new Date(req.requested_end_time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })
-    : req.requested_due_date;
+    ? formatDateTime(req.requested_end_time)
+    : (req.requested_due_date ? formatDate(req.requested_due_date) : null);
   const isPending = req.status === 'pending';
 
   return (

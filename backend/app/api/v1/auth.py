@@ -44,8 +44,9 @@ def _build_google_flow() -> Flow:
     """Build a Google OAuth2 Flow from .env credentials."""
     if not settings.GOOGLE_CLIENT_ID or not settings.GOOGLE_CLIENT_SECRET:
         raise HTTPException(
-            status_code=500,
-            detail="Google OAuth credentials are not configured in .env",
+            status_code=503,
+            detail="Google Calendar is not set up yet. An admin needs to add IWS's Google keys "
+                   "(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET) on the server.",
         )
 
     return Flow.from_client_config(
@@ -485,6 +486,7 @@ async def google_status(
     """
     return {
         "google_connected": current_user.google_refresh_token is not None,
+        "google_configured": bool(settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET),
         "user_id": current_user.id,
     }
 

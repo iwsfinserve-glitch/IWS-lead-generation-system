@@ -11,6 +11,7 @@ import LeadCard from '../components/cards/LeadCard';
 import ManageUserModal from '../components/modals/ManageUserModal';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
+import { formatDate, formatDateTime } from '../utils/dates';
 
 const LEADS_PAGE = 20;
 const TASKS_PAGE = 20;
@@ -238,7 +239,7 @@ export default function UserDetailsPage() {
                   <div>
                     <div style={{ fontWeight: 700, marginBottom: 4 }}>{t.title}</div>
                     <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                      {TASK_STATUS_LABEL[t.status] || t.status} · Due: {t.end_time ? new Date(t.end_time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : (t.due || 'N/A')} {t.lead_name ? `· ${t.lead_name}` : ''}
+                      {TASK_STATUS_LABEL[t.status] || t.status} · Due: {t.end_time ? formatDateTime(t.end_time) : (t.due ? formatDate(t.due) : 'N/A')} {t.lead_name ? `· ${t.lead_name}` : ''}
                     </div>
                   </div>
                   {isAdmin && (
@@ -273,7 +274,7 @@ export default function UserDetailsPage() {
                   <div>
                     <div style={{ fontWeight: 700, marginBottom: 4 }}>{a.title}</div>
                     <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                      {new Date(a.start_time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })} · {a.lead_name || `Lead #${a.lead_id}`} · {a.mode?.replace('_', ' ')}
+                      {formatDateTime(a.start_time)} · {a.lead_name || `Lead #${a.lead_id}`} · {a.mode?.replace('_', ' ')}
                     </div>
                   </div>
                   {isAdmin && (

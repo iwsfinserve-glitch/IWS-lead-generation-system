@@ -67,6 +67,7 @@ function AIInsightsSection({ leadId, lastInteractionTime }) {
   const [timing, setTiming] = useState(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [aiOff, setAiOff] = useState(false);   // the server has no Gemini key yet
 
   const fetchOrGenerateInsights = async (forceGenerate = false) => {
     try {
@@ -81,7 +82,8 @@ function AIInsightsSection({ leadId, lastInteractionTime }) {
       // If no score exists yet, or forceGenerate is true, trigger generation automatically (sequentially to avoid 429 rate limits)
       if (!s || forceGenerate) {
         setGenerating(true);
-        const genS = await triggerLeadAIScore(leadId).catch(() => null);
+        const notSetUp = (e) => { if (e.response?.data?.code === 'AI_NOT_CONFIGURED') setAiOff(true); return null; };
+        const genS = await triggerLeadAIScore(leadId).catch(notSetUp);
         const genT = await triggerLeadAIContactTiming(leadId).catch(() => null);
         if (genS) s = genS;
         if (genT) t = genT;
@@ -143,7 +145,7 @@ function AIInsightsSection({ leadId, lastInteractionTime }) {
         </div>
       ) : (
         <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem', marginBottom: 12 }}>
-          No AI insights available yet.
+          {aiOff ? "AI insights aren't set up yet. An admin needs to add the Gemini key on the server." : 'No AI insights available yet.'}
         </p>
       )}
 
@@ -437,9 +439,9 @@ export default function LeadDetailsPage() {
               { icon: Phone, label: 'Phone', value: lead.phone_number },
               { icon: User, label: 'Source', value: lead.source_detail ? `${lead.source_name} (${lead.source_detail})` : lead.source_name },
               { icon: User, label: 'Assigned Rep', value: lead.assigned_rep_name || 'Unassigned' },
-              { icon: Calendar, label: 'Last Contact', value: lead.last_contact || 'N/A' },
+              { icon: Calendar, label: 'Last Contact', value: lead.last_contact ? formatDate(lead.last_contact) : 'N/A' },
               { icon: MapPin, label: 'Address', value: lead.address || 'N/A' },
-              { icon: Calendar, label: 'Date of Birth', value: lead.dob || 'N/A' },
+              { icon: Calendar, label: 'Date of Birth', value: lead.dob ? formatDate(lead.dob) : 'N/A' },
               { icon: User, label: 'Age', value: lead.age !== null ? `${lead.age} years` : 'N/A' },
             ].map(({ icon: Icon, label, value }) => (
               <div key={label}>

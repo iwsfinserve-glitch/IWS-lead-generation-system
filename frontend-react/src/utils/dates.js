@@ -31,6 +31,9 @@ export const formatWeek = (start) => {
   return `${left} – ${formatDate(toIso(last))}`;
 };
 
+/** "15 Dec 2026, 4:30 pm" */
+export const formatDateTime = (value) => (value ? `${formatDate(value)}, ${formatTime(value)}` : '—');
+
 /** YYYY-MM-DD of a Date, in local time. */
 export const toIso = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

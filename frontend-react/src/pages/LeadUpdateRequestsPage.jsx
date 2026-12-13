@@ -5,6 +5,7 @@ import Navbar from '../components/layout/Navbar';
 import { getLeadUpdateRequests, resolveLeadUpdateRequest } from '../api/leadsApi';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
+import { formatDateTime } from '../utils/dates';
 
 const STATUS_STYLE = {
   pending:  { color: '#f59e0b', bg: 'rgba(245,158,11,0.12)', border: 'rgba(245,158,11,0.35)', label: 'Pending' },
@@ -168,7 +169,7 @@ export default function LeadUpdateRequestsPage() {
                       </div>
                       <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', gap: 14, flexWrap: 'wrap' }}>
                         <span><User size={11} style={{ marginRight: 4 }} />{req.requested_by_name || 'Unknown rep'}</span>
-                        <span><Clock size={11} style={{ marginRight: 4 }} />{new Date(req.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                        <span><Clock size={11} style={{ marginRight: 4 }} />{formatDateTime(req.created_at)}</span>
                       </div>
                     </div>
                     {/* Action buttons — only for pending */}
@@ -198,7 +199,7 @@ export default function LeadUpdateRequestsPage() {
                     )}
                     {req.status !== 'pending' && req.resolved_at && (
                       <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                        Resolved: {new Date(req.resolved_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
+                        Resolved: {formatDateTime(req.resolved_at)}
                       </div>
                     )}
                   </div>

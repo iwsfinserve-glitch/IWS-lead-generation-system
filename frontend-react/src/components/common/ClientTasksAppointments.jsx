@@ -123,7 +123,7 @@ export default function ClientTasksAppointments({ leadId, refreshKey, only, onCo
               <span style={{ fontWeight: 600 }}>{t.title}</span>
               <span style={{ display: 'flex', gap: 6, alignItems: 'center', flexShrink: 0 }}>
                 {t.priority && <span className={`badge badge-priority-${t.priority}`}>{PRIORITY_LABEL[t.priority]}</span>}
-                <span style={muted}>{t.due ? `Due ${t.due}` : 'No date'}</span>
+                <span style={muted}>{t.due ? `Due ${formatDate(t.due)}` : 'No date'}</span>
                 {canComplete(t) && completing?.id !== t.id && (
                   <button type="button" className="btn btn-ghost btn-sm" id={`task-done-${t.id}`}
                     onClick={() => { setCompleting(t); setOutcome(''); }}>Done</button>

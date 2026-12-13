@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { X, Send, AlertCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { createLeadUpdateRequest, getSources } from '../../api/leadsApi';
+import { formatDate } from '../../utils/dates';
 
 /**
  * LeadUpdateRequestModal
@@ -171,7 +172,7 @@ export default function LeadUpdateRequestModal({ lead, onClose, onSubmitted }) {
           {/* DOB */}
           <div>
             <label className="form-label">
-              Date of Birth <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(current: {lead.dob || 'N/A'})</span>
+              Date of Birth <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(current: {lead.dob ? formatDate(lead.dob) : 'N/A'})</span>
             </label>
             <input
               type="date"

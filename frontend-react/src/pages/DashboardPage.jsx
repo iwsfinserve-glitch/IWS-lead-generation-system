@@ -15,6 +15,7 @@ import toast from 'react-hot-toast';
 import CreateLeadModal from '../components/modals/CreateLeadModal';
 import ManageUserModal from '../components/modals/ManageUserModal';
 import { RoleBadge } from '../components/common/StatusBadge';
+import { formatDate, formatDateTime } from '../utils/dates';
 
 // ── Sales Rep Dashboard ─────────────────────────────────────────────
 function SalesRepDashboard() {
@@ -112,7 +113,7 @@ function SalesRepDashboard() {
             <div key={a.id} style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
               <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{a.title}</div>
               <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                {new Date(a.start_time).toLocaleString()} · {a.lead_name}
+                {formatDateTime(a.start_time)} · {a.lead_name}
               </div>
             </div>
           ))}
@@ -139,7 +140,7 @@ function SalesRepDashboard() {
                 )}
               </div>
               <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                Due: {t.end_time ? new Date(t.end_time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : (t.due || 'No due date')} {t.lead_name ? `· ${t.lead_name}` : ''}
+                Due: {t.end_time ? formatDateTime(t.end_time) : (t.due ? formatDate(t.due) : 'No due date')} {t.lead_name ? `· ${t.lead_name}` : ''}
               </div>
             </div>
           ))}
@@ -331,7 +332,7 @@ function ManagerDashboard() {
             <div key={a.id} style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
               <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{a.title}</div>
               <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                {new Date(a.start_time).toLocaleString()} · {a.lead_name}
+                {formatDateTime(a.start_time)} · {a.lead_name}
               </div>
             </div>
           ))}
@@ -358,7 +359,7 @@ function ManagerDashboard() {
                 )}
               </div>
               <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                Due: {t.end_time ? new Date(t.end_time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : (t.due || 'No due date')} {t.lead_name ? `· ${t.lead_name}` : ''}
+                Due: {t.end_time ? formatDateTime(t.end_time) : (t.due ? formatDate(t.due) : 'No due date')} {t.lead_name ? `· ${t.lead_name}` : ''}
               </div>
             </div>
           ))}

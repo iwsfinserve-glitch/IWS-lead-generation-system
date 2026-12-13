@@ -7,6 +7,7 @@ import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 import { getGoogleStatus, getGoogleConnectUrl } from '../api/authApi';
 import Modal from '../components/common/Modal';
+import { formatDate, formatDateTime, formatTime } from '../utils/dates';
 
 export default function EmailLeadsPage() {
   const { user } = useAuth();
@@ -183,10 +184,10 @@ export default function EmailLeadsPage() {
                     <div style={{ fontWeight: 600, marginBottom: 8, fontSize: '1.05rem' }}>{item.subject}</div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 16, fontSize: '0.85rem', color: 'var(--text-muted)' }}>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                        <Calendar size={14} /> {new Date(item.created_at).toLocaleDateString()}
+                        <Calendar size={14} /> {formatDate(item.created_at)}
                       </span>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                        <Clock size={14} /> {new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        <Clock size={14} /> {formatTime(item.created_at)}
                       </span>
                       <span>To: {item.sent_to}</span>
                     </div>
@@ -213,7 +214,7 @@ export default function EmailLeadsPage() {
               </div>
               <div>
                 <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 4 }}>Date & Time</div>
-                <div>{new Date(selectedHistoryItem.created_at).toLocaleString()}</div>
+                <div>{formatDateTime(selectedHistoryItem.created_at)}</div>
               </div>
             </div>
             <div>

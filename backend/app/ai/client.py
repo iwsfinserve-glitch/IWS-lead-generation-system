@@ -52,6 +52,10 @@ def _is_rate_limit_error(exc: Exception) -> bool:
     return any(sig in msg for sig in _RATE_LIMIT_SIGNALS)
 
 
+class AINotConfiguredError(RuntimeError):
+    """No Gemini key on the server. main.py turns this into a clear 503 for the screens."""
+
+
 class AIClient:
     """Async gateway to the Gemini generative AI API.
 
@@ -67,7 +71,7 @@ class AIClient:
 
     def __init__(self, api_key: str, config: AISettings | None = None) -> None:
         if not api_key:
-            raise RuntimeError(
+            raise AINotConfiguredError(
                 "GEMINI_API_KEY is not configured. "
                 "Add it to backend/.env to enable AI features."
             )

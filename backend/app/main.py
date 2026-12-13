@@ -18,6 +18,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 import sentry_sdk
 
+from app.ai.client import AINotConfiguredError
 from app.core.config import settings
 from app.core.scheduler import scheduler, setup_scheduler, _reconcile_appointments_job, _reconcile_tasks_job, _end_due_covers_job, _client_calls_job
 from app.api.v1 import auth, sources, leads, appointments, tasks, reports
@@ -106,6 +107,15 @@ async def sqlalchemy_exception_handler(request: Request, exc: SQLAlchemyError):
         status_code=503,
         content={"error": "A database error occurred. Please try again later.", "code": "DB_ERROR"},
     )
+
+
+@app.exception_handler(AINotConfiguredError)
+async def ai_not_configured_handler(request: Request, exc: AINotConfiguredError):
+    """No Gemini key: say so plainly instead of "Internal server error"."""
+    return JSONResponse(status_code=503, content={
+        "detail": "AI features are not set up yet. An admin needs to add the Gemini key (GEMINI_API_KEY) on the server.",
+        "code": "AI_NOT_CONFIGURED",
+    })
 
 
 @app.exception_handler(Exception)
