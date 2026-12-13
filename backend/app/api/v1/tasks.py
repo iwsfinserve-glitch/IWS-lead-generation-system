@@ -39,6 +39,15 @@ async def _check_task_lead(db: AsyncSession, lead_id: int | None, current_user: 
     await ensure_can_view_lead(db, lead, current_user)
 
 
+async def _task_owner(db: AsyncSession, task: Task, current_user: User) -> User:
+    """The user whose Google Tasks holds this task: the person it is assigned to, not whoever clicked.
+    (Before, a manager's task for an RM landed in the manager's Google Tasks, and the RM's "done" then
+    tried to update it in the wrong account.)"""
+    if task.user_id == current_user.id:
+        return current_user
+    return await db.get(User, task.user_id) or current_user
+
+
 async def _create_task_record(
     *,
     user_id: int,
@@ -68,8 +77,9 @@ async def _create_task_record(
     await db.commit()
     await db.refresh(task)
 
-    if current_user.google_refresh_token:
-        background_tasks.add_task(sync_task_to_google, current_user, task, "create")
+    owner = await _task_owner(db, task, current_user)
+    if owner.google_refresh_token:
+        background_tasks.add_task(sync_task_to_google, owner, task, "create")
 
     return TaskRead.from_orm_task(task)
 
@@ -305,8 +315,9 @@ async def update_task(
     await db.commit()
     await db.refresh(task)
 
-    if current_user.google_refresh_token and task.google_task_id:
-        background_tasks.add_task(sync_task_to_google, current_user, task, "update")
+    owner = await _task_owner(db, task, current_user)
+    if owner.google_refresh_token and task.google_task_id:
+        background_tasks.add_task(sync_task_to_google, owner, task, "update")
 
     return TaskRead.from_orm_task(task)
 
