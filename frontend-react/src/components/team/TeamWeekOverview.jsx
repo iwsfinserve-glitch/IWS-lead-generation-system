@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, AlertTriangle, UserX, Mail, MessageCircle, StickyNote, Handshake, PhoneIncoming } from 'lucide-react';
+import { ChevronLeft, ChevronRight, AlertTriangle, UserX, Mail, StickyNote, Handshake, PhoneIncoming } from 'lucide-react';
 import { getTeamOverview } from '../../api/teamApi';
 import { addDays, ago, formatDate, formatDay, formatWeek, todayIso } from '../../utils/dates';
 
@@ -53,13 +53,12 @@ function DayBars({ days, appointments, tasks }) {
 const activityLabel = (from, to) => (to === todayIso() ? 'Last 7 days' : formatWeek(from));
 
 /**
- * What the person actually did (IWS call, 10 Dec 2026): emails and WhatsApp messages sent from the CRM,
+ * What the person actually did (IWS call, 10 Dec 2026): emails sent from the CRM,
  * notes written, meetings held, and when they last did anything. Zero is shown in red.
  */
 export function ActivityLine({ activity, from, to, big = false }) {
   const items = [
     { icon: Mail, n: activity.emails, label: 'emails' },
-    { icon: MessageCircle, n: activity.whatsapp_sent, label: 'WhatsApp sent' },
     { icon: StickyNote, n: activity.notes, label: 'notes' },
     { icon: Handshake, n: activity.meetings_held, label: 'meetings' },
   ];

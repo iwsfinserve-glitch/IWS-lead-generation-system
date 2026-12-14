@@ -24,7 +24,6 @@ from app.core.scheduler import scheduler, setup_scheduler, _reconcile_appointmen
 from app.api.v1 import auth, sources, leads, appointments, tasks, reports
 from app.api.v1 import due_date_requests, notifications, lead_transfers, ai_insights
 from app.api.v1 import lead_update_requests, emails
-from app.api.v1 import whatsapp
 from app.api.v1 import team
 from app.api.v1 import covers
 from app.api.v1 import client_calls
@@ -143,7 +142,6 @@ app.include_router(lead_transfers.router, prefix="/api/v1")
 app.include_router(ai_insights.router, prefix="/api/v1")
 app.include_router(lead_update_requests.router, prefix="/api/v1")
 app.include_router(emails.router, prefix="/api/v1")
-app.include_router(whatsapp.router, prefix="/api/v1")
 app.include_router(team.router, prefix="/api/v1")
 app.include_router(covers.router, prefix="/api/v1")
 app.include_router(client_calls.router, prefix="/api/v1")

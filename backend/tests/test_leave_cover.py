@@ -2,7 +2,7 @@
 test_leave_cover.py — handing an away RM's clients to a colleague (IWS call, 10 December 2026).
 
 - An RM hands their own clients to a colleague in the same team; the colleague then sees each client,
-  including the WhatsApp history from the away RM's phone. Unassigned leads are not touched.
+  Unassigned leads are not touched.
 - Refused: a colleague outside the team, someone else's clients (for an RM), a return date today, a second
   cover for the same person.
 - Ending early, or automatically on the return date, gives the clients back; a client moved to a third
@@ -79,11 +79,9 @@ class TestHandOver:
             LeadTimeline.lead_id == office["a"], LeadTimeline.event_type == "lead_transferred"))).scalars().all()
         assert events and events[-1].event_metadata["method"] == "leave_cover"
 
-        # the colleague sees the client and the WhatsApp history from the away RM's phone
+        # the colleague can open the client
         token = await login(client, "colleague@example.com", "colleague123")
         assert (await client.get(f"/api/v1/leads/{office['a']}", headers=auth_headers(token))).status_code == 200
-        chats = await client.get(f"/api/v1/whatsapp/chats/{office['a']}", headers=auth_headers(token))
-        assert chats.status_code == 200 and [m["content"] for m in chats.json()] == ["Sharing the factsheet"]
 
     async def test_options_for_an_rm(self, client, sales_rep_token, office):
         opts = (await client.get(f"{URL}/options", headers=auth_headers(sales_rep_token))).json()

@@ -23,7 +23,7 @@ import { getAppointments } from '../../api/appointmentsApi';
  * client's Activity together with the task, so there is no second entry to make. `onTaskDone` lets the page
  * reload its Activity.
  */
-const OUTCOME_TYPES = [['meeting', 'Meeting'], ['call', 'Call'], ['whatsapp', 'WhatsApp'], ['email', 'Email'], ['note', 'Note']];
+const OUTCOME_TYPES = [['meeting', 'Meeting'], ['call', 'Call'], ['email', 'Email'], ['note', 'Note']];
 const PRIORITY_LABEL = { high: 'High', medium: 'Medium', low: 'Low' };
 const SHOW_DONE = 5;   // most recent finished tasks / past appointments shown
 
@@ -108,7 +108,7 @@ export default function ClientTasksAppointments({ leadId, refreshKey, only, onCo
                 <div className="form-group" style={{ margin: 0 }}>
                   <label className="form-label" htmlFor="task-done-outcome">What happened</label>
                   <input className="form-input" id="task-done-outcome" maxLength={500} autoFocus value={outcome} onChange={(e) => setOutcome(e.target.value)}
-                    placeholder="e.g. Sent the factsheet on WhatsApp; she will read it before Thursday" />
+                    placeholder="e.g. Emailed the factsheet; client will read it before Thursday" />
                 </div>
               </div>
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'flex-end' }}>

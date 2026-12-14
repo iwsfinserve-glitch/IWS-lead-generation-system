@@ -45,7 +45,7 @@ async def start_cover(db: AsyncSession, *, away: User, cover: User, return_date,
 
     await create_notification(db, user_id=cover.id, title="You are covering for a colleague", notification_type="Leads",
                               message=f"{away.name}'s {len(leads)} client(s) are with you until {back_on}. "
-                                      f"You can see their notes, emails and WhatsApp history.")
+                                      f"You can see their notes and emails.")
     if by.id != away.id:
         await create_notification(db, user_id=away.id, title="Your clients are covered", notification_type="Leads",
                                   message=f"{cover.name} is looking after your {len(leads)} client(s) until {back_on}. "

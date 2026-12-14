@@ -84,7 +84,7 @@ class TaskUpdate(BaseModel):
     end_time: datetime | None = None
     # "Done → what happened?" (client profile mock-up): saved to the client's Activity with the task
     outcome: str | None = Field(None, max_length=500)
-    outcome_type: str | None = Field(None, pattern=r"^(meeting|call|whatsapp|email|note)$")
+    outcome_type: str | None = Field(None, pattern=r"^(meeting|call|email|note)$")
 
     @field_validator("end_time")
     @classmethod

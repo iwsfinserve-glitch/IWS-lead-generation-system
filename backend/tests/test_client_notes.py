@@ -91,7 +91,7 @@ class TestWhoMay:
 
     async def test_back_office_edits(self, client, setup):
         token = await login(client, "officenotes@example.com", "office12345")
-        res = await client.put(url(setup["lead"]), json={"contact_preference": "WhatsApp, not calls"}, headers=auth_headers(token))
+        res = await client.put(url(setup["lead"]), json={"contact_preference": "Email, not calls"}, headers=auth_headers(token))
         assert res.status_code == 200
 
     async def test_outsider_cannot_read(self, client, setup):

@@ -8,7 +8,7 @@ import { formatDate } from '../utils/dates';
 
 /**
  * Leave cover (IWS call, 10 Dec 2026): when an RM is away, their clients go to a colleague until a return
- * date, with all their history (notes, emails, WhatsApp). On that date they come back automatically.
+ * date, with all their history (notes, emails). On that date they come back automatically.
  * An RM arranges it for themselves; a manager for their team; admin and Back Office for anyone.
  */
 export default function LeaveCoverPage() {
@@ -42,7 +42,7 @@ export default function LeaveCoverPage() {
     const isMe = Number(form.away_user_id) === user?.id;
     const sure = window.confirm(
       `${isMe ? 'All your clients' : `All of ${awayName}'s clients`} will move to ${coverName} until ${formatDate(form.return_date)}, ` +
-      `then come back automatically. ${coverName} will see their notes, emails and WhatsApp history. Continue?`);
+      `then come back automatically. ${coverName} will see their notes and emails. Continue?`);
     if (!sure) return;
     setSaving(true);
     try {
@@ -83,7 +83,7 @@ export default function LeaveCoverPage() {
             <CalendarOff size={18} /> Hand clients over while someone is away
           </h2>
           <p style={{ margin: '0 0 14px', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-            The colleague gets all the clients, with their notes, emails and WhatsApp history. On the return date the
+            The colleague gets all the clients, with their notes and emails. On the return date the
             clients go back automatically. A client someone moves to another person in the meantime stays there.
           </p>
           {options && options.away.length === 0 && (

@@ -43,13 +43,13 @@ async def events(db_session, lead_id):
 async def test_done_with_outcome_goes_on_activity(client, sales_rep_token, rep_lead, db_session):
     task = await new_task(client, sales_rep_token, lead_id=rep_lead)
     res = await client.patch(f"/api/v1/tasks/{task}", headers=auth_headers(sales_rep_token), json={
-        "status": "completed", "outcome": "Sent it on WhatsApp; she will read it before Thursday", "outcome_type": "whatsapp"})
+        "status": "completed", "outcome": "Emailed it; client will read it before Thursday", "outcome_type": "email"})
     assert res.status_code == 200, res.text
     assert res.json()["status"] == "completed"
     [(event, meta)] = await events(db_session, rep_lead)
     assert event == "task_completed"
-    assert meta["title"] == "Send factsheet" and meta["outcome_type"] == "whatsapp"
-    assert meta["outcome"].startswith("Sent it on WhatsApp") and meta["by"] == "Test Rep"
+    assert meta["title"] == "Send factsheet" and meta["outcome_type"] == "email"
+    assert meta["outcome"].startswith("Emailed it") and meta["by"] == "Test Rep"
 
     # saving "completed" again adds nothing
     await client.patch(f"/api/v1/tasks/{task}", headers=auth_headers(sales_rep_token), json={"status": "completed"})

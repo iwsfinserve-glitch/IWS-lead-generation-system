@@ -145,10 +145,9 @@ class TestMemberClients:
 
 
 class TestActivity:
-    """IWS call, 10 Dec 2026: is each RM actually emailing, messaging and meeting clients?"""
+    """IWS call, 10 Dec 2026: is each RM actually emailing and meeting clients?"""
 
     async def test_counts_only_the_rms_own_work(self, client, manager_token, team, db_session):
-        from app.models.whatsapp_message import MessageDirection, WhatsAppMessage
         rep = team["rep"].id
         past = date.today() - timedelta(days=30)                  # a finished week
         inside, outside = at(past + timedelta(days=2)), at(past - timedelta(days=3))
@@ -161,10 +160,6 @@ class TestActivity:
                          event_metadata={"subject": "Earlier"}),
             LeadTimeline(lead_id=team["never"], user_id=rep, event_type="note", created_at=inside,
                          event_metadata={"note": "Visited"}),
-            WhatsAppMessage(lead_id=team["never"], user_id=rep, sender_phone="1", receiver_phone="2",
-                            direction=MessageDirection.outbound, content="Hello", timestamp=inside),
-            WhatsAppMessage(lead_id=team["never"], user_id=rep, sender_phone="2", receiver_phone="1",          # client's reply
-                            direction=MessageDirection.inbound, content="Hi", timestamp=inside),
             Appointment(lead_id=team["never"], user_id=rep, title="Held", start_time=inside, end_time=inside + timedelta(hours=1)),
         ])
         await db_session.commit()
@@ -172,7 +167,8 @@ class TestActivity:
         body = await get(client, manager_token, f"/api/v1/team/overview?start={past}")
         assert body["activity_from"] == past.isoformat()
         act = body["members"][0]["activity"]
-        assert (act["emails"], act["whatsapp_sent"], act["notes"], act["meetings_held"]) == (1, 1, 1, 1)
+        assert (act["emails"], act["notes"], act["meetings_held"]) == (1, 1, 1)
+        assert "whatsapp_sent" not in act                         # WhatsApp removed 14 Dec 2026
         assert act["last_active"] is not None
 
         week = await get(client, manager_token, f"/api/v1/team/members/{rep}/week?start={past}")

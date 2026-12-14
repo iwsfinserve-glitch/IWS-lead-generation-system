@@ -24,10 +24,10 @@ Definitions
 - Days are counted in Indian time (UTC+5:30), the business's day.
 
 Activity (IWS call, 10 Dec 2026: "are the RMs actually sending emails and WhatsApp?")
-- Emails sent from the CRM (not the automatic appointment confirmations), WhatsApp messages sent from the
-  RM's linked phone (outbound only), notes written and meetings held, over the chosen 7 days if they are in
+- Emails sent from the CRM (not the automatic appointment confirmations), notes written and meetings held, over the chosen 7 days if they are in
   the past, otherwise over the last 7 days. Only work done through the CRM can be counted.
-- Last active: the latest of any of those, or a status change on a client.
+- Last active: the latest of any of those, a status change on a client, or (history from before WhatsApp
+  was removed on 14 Dec 2026, as the RMs don't use it) a WhatsApp message sent.
 """
 
 from datetime import date, datetime, time, timedelta, timezone
@@ -117,7 +117,7 @@ async def _activity(db: AsyncSession, ids: list[int], first: date) -> tuple[date
     t0 = datetime.combine(a_from, time.min, tzinfo=IST).astimezone(timezone.utc)
     t1 = datetime.combine(a_to + timedelta(days=1), time.min, tzinfo=IST).astimezone(timezone.utc)
     now = datetime.now(timezone.utc)
-    out = {i: {"emails": 0, "whatsapp_sent": 0, "notes": 0, "meetings_held": 0, "last_active": None} for i in ids}
+    out = {i: {"emails": 0, "notes": 0, "meetings_held": 0, "last_active": None} for i in ids}
     if not ids:
         return a_from, a_to, out
 
@@ -137,11 +137,6 @@ async def _activity(db: AsyncSession, ids: list[int], first: date) -> tuple[date
             out[uid]["notes"] += 1
         elif not (meta or {}).get("appointment_id"):      # automatic appointment confirmations are not the RM's work
             out[uid]["emails"] += 1
-
-    for uid, n in (await db.execute(select(WhatsAppMessage.user_id, func.count(WhatsAppMessage.id)).where(
-            WhatsAppMessage.user_id.in_(ids), WhatsAppMessage.direction == MessageDirection.outbound,
-            WhatsAppMessage.timestamp >= t0, WhatsAppMessage.timestamp < t1).group_by(WhatsAppMessage.user_id))).all():
-        out[uid]["whatsapp_sent"] = n
 
     for uid, n in (await db.execute(select(Appointment.user_id, func.count(Appointment.id)).where(
             Appointment.user_id.in_(ids), Appointment.start_time >= t0, Appointment.start_time < t1,

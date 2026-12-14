@@ -16,7 +16,7 @@ const HINTS = {
   review_frequency: 'e.g. Every 3 months',
   avoid: 'e.g. Calls before 10 am',
   family: "e.g. Daughter's education goal, 2032",
-  contact_preference: 'e.g. Prefers WhatsApp to calls',
+  contact_preference: 'e.g. Prefers email; calls only after 6 pm',
   other: 'Anything else worth remembering',
 };
 
