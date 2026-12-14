@@ -11,7 +11,6 @@ import { formatDate } from '../../utils/dates';
  */
 export default function LeadUpdateRequestModal({ lead, onClose, onSubmitted }) {
   const [sources, setSources]   = useState([]);
-  const [loading, setLoading]   = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   // Proposed values — only populated fields will be sent

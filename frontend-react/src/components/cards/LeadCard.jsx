@@ -8,7 +8,7 @@ export default function LeadCard({ lead, onClaim, showClaimBtn, selectable, isSe
   return (
     <div
       className={`lead-card ${isSelected ? 'selected' : ''}`}
-      onClick={(e) => {
+      onClick={() => {
         // If clicking on the card (but not the checkbox itself), and it's selectable, we might want to navigate or toggle.
         // Usually, clicking anywhere navigates, and clicking checkbox selects.
         navigate(`/leads/${lead.id}`);

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Calendar, Edit, Lock, Mail, MapPin, Phone, Trash2, User } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
-import { StatusBadge, STATUS_DISPLAY, STATUS_COLOR } from '../components/common/StatusBadge';
+import { StatusBadge, STATUS_DISPLAY } from '../components/common/StatusBadge';
 import { getLead, getLeadTimeline, addTimelineNote, updateTimelineNote, correctTimelineTime, updateLead, deleteLead, claimLead, getLeadUpdateRequests } from '../api/leadsApi';
 import { getLeadAIScore, triggerLeadAIScore, getLeadAIContactTiming, triggerLeadAIContactTiming } from '../api/aiApi';
 
@@ -301,7 +301,7 @@ export default function LeadDetailsPage() {
       setLastInteractionTime(Date.now());
       const t = await getLeadTimeline(id);
       setTimeline(t);
-    } catch (err) {
+    } catch {
       toast.error('Failed to update note');
     } finally {
       setSavingNoteId(null);
@@ -381,7 +381,6 @@ export default function LeadDetailsPage() {
     </>
   );
 
-  const statusColor = STATUS_COLOR[lead.status] || '#64748b';
   // For managers/admins the targets already exclude self (backend handles it);
   // for sales reps we also filter self out client-side for safety.
   const otherReps = reps.filter((r) => r.id !== user?.id);

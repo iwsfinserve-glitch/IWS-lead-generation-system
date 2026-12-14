@@ -4,7 +4,6 @@ import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from './context/AuthContext';
 import ProtectedRoute from './components/layout/ProtectedRoute';
 import Sidebar from './components/layout/Sidebar';
-import Navbar from './components/layout/Navbar';
 
 import LoginPage        from './pages/LoginPage';
 import DashboardPage    from './pages/DashboardPage';

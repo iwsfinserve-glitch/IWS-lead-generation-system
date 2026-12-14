@@ -139,7 +139,7 @@ class Lead(Base):
         cascade="all, delete-orphan", lazy="select",
     )
     whatsapp_messages: Mapped[list["WhatsAppMessage"]] = relationship(  # noqa: F821
-        "WhatsAppMessage", back_populates="lead", lazy="noload",
+        "WhatsAppMessage", back_populates="lead", lazy="raise", passive_deletes=True,  # never read in code; the database clears the link on delete (SQLAlchemy 2.1 retires "noload")
     )
 
     def __repr__(self) -> str:

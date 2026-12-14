@@ -135,7 +135,7 @@ function ExtRequestCard({ req, onApprove, onReject }) {
 }
 
 export default function TasksPage() {
-  const { user, isManagerOrAdmin, isSalesRep } = useAuth();
+  const { user, isManagerOrAdmin } = useAuth();
   const [tasks, setTasks]         = useState([]);   // the tasks on the current page of the current tab
   const [counts, setCounts]       = useState({ needsAction: 0, completed: 0, cancelled: 0 });
   const [extReqs, setExtReqs]     = useState([]);

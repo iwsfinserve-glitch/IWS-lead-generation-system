@@ -69,10 +69,10 @@ class User(Base):
     )
     notifications: Mapped[list["Notification"]] = relationship(        # noqa: F821
         "Notification", back_populates="user",
-        foreign_keys="[Notification.user_id]", lazy="noload",
+        foreign_keys="[Notification.user_id]", lazy="raise", passive_deletes=True,  # never read in code; the database clears the link on delete (SQLAlchemy 2.1 retires "noload")
     )
     whatsapp_messages: Mapped[list["WhatsAppMessage"]] = relationship(  # noqa: F821
-        "WhatsAppMessage", back_populates="user", lazy="noload",
+        "WhatsAppMessage", back_populates="user", lazy="raise", passive_deletes=True,
     )
 
     # ── Role helper properties ────────────────────────────────────────

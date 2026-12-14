@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Mail, Send, Calendar, Clock, X, ExternalLink } from 'lucide-react';
+import { Mail, Send, Calendar, Clock, ExternalLink } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
 import LeadSearchSelect from '../components/common/LeadSearchSelect';
 import { sendEmailToLead, getEmailHistory } from '../api/emailsApi';

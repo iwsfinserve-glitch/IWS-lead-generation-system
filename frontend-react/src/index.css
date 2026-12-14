@@ -134,6 +134,9 @@ body::before {
 
 .main-content {
   flex: 1;
+  /* min-width: 0 lets this flex item shrink to the screen. Without it, one wide table or row of tabs
+     made the whole page wider than a phone screen (Lead Database, Email Leads, Leave Cover). */
+  min-width: 0;
   margin-left: var(--sidebar-collapsed-width);
   min-height: 100vh;
   display: flex;
@@ -148,6 +151,7 @@ body::before {
 
 .page-container {
   flex: 1;
+  min-width: 0;
   padding: 24px 32px;
   max-width: 1600px;
   width: 100%;
