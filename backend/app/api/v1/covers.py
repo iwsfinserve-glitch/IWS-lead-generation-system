@@ -3,7 +3,10 @@ Leave cover endpoints (IWS call, 10 December 2026).
 
 - GET  /covers/options        who the current user may mark as away, and who may cover
 - GET  /covers?active_only=   covers the current user may see
-- POST /covers                start a cover: the away RM's clients move to the colleague until return_date
+- GET  /covers/preview        what would move: open tasks (all go) and upcoming meetings until the return
+                              date (only the ticked ones go; IWS answer, 14 Dec 2026: the RM decides)
+- POST /covers                start a cover: the away RM's clients and open tasks move to the colleague
+                              until return_date, plus the appointments listed in appointment_ids
 - POST /covers/{id}/end       end early: the clients go back now
 
 Who may start one
@@ -25,7 +28,7 @@ from app.db.session import get_db
 from app.models.cover import RepCover
 from app.models.enums import UserRole
 from app.models.user import User
-from app.services.cover import end_cover, start_cover, today_ist
+from app.services.cover import appointments_during, end_cover, open_tasks, start_cover, today_ist
 
 router = APIRouter(prefix="/covers", tags=["Leave cover"])
 
@@ -37,6 +40,7 @@ class CoverCreate(BaseModel):
     cover_user_id: int
     return_date: date
     reason: str | None = Field(None, max_length=300)
+    appointment_ids: list[int] = Field(default_factory=list, max_length=500)
 
 
 def _office_wide(user: User) -> bool:
@@ -70,6 +74,8 @@ def _row(c: RepCover, names: dict[int, str]) -> dict:
         "created_by_name": names.get(c.created_by_id), "ended_by_name": names.get(c.ended_by_id) if c.ended_by_id else None,
         "return_date": c.return_date.isoformat(), "created_at": c.created_at.isoformat(),
         "ended_at": c.ended_at.isoformat() if c.ended_at else None, "clients": len(c.leads),
+        "tasks": sum(1 for i in c.items if i.kind == "task"),
+        "appointments": sum(1 for i in c.items if i.kind == "appointment"),
     }
 
 
@@ -96,6 +102,21 @@ async def cover_options(db: AsyncSession = Depends(get_db), current_user: User =
     return {"away": [person(u) for u in away], "cover": [person(u) for u in cover],
             "earliest_return": (today_ist() + timedelta(days=1)).isoformat(),
             "latest_return": (today_ist() + timedelta(days=MAX_DAYS)).isoformat()}
+
+
+@router.get("/preview")
+async def cover_preview(away_user_id: int, return_date: date, db: AsyncSession = Depends(get_db),
+                        current_user: User = Depends(get_current_user)):
+    away_choices, _ = await _choices(db, current_user)
+    away = next((u for u in away_choices if u.id == away_user_id), None)
+    if not away:
+        raise HTTPException(status_code=403, detail="You cannot arrange cover for this person")
+    meetings = await appointments_during(db, away.id, return_date)
+    return {
+        "open_tasks": len(await open_tasks(db, away.id)),
+        "appointments": [{"id": a.id, "title": a.title, "start_time": a.start_time.isoformat(),
+                          "client": a.lead.name if a.lead else None} for a in meetings],
+    }
 
 
 @router.get("")
@@ -140,7 +161,8 @@ async def create_cover(payload: CoverCreate, db: AsyncSession = Depends(get_db),
         if c.cover_user_id == away.id:
             raise HTTPException(status_code=409, detail=f"{away.name} is covering for someone else: end that cover first")
 
-    record = await start_cover(db, away=away, cover=cover, return_date=payload.return_date, reason=payload.reason, by=current_user)
+    record = await start_cover(db, away=away, cover=cover, return_date=payload.return_date, reason=payload.reason,
+                               by=current_user, appointment_ids=payload.appointment_ids)
     return _row(record, await _names(db, [record]))
 
 

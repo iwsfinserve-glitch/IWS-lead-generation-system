@@ -2,11 +2,15 @@
 Leave cover (IWS call, 10 December 2026).
 
 When an RM is away (leave, illness, maternity leave), their clients are handed to a colleague until a
-return date, so the colleague sees every client's notes, emails and WhatsApp history and can carry on.
+return date, so the colleague sees every client's notes and emails and can carry on.
 On the return date the clients go back automatically.
+
+IWS answer, 14 Dec 2026: the away RM's open tasks go to the colleague too; meetings move only if the
+person arranging the cover ticks them (the RM decides which ones the colleague should attend).
 
 RepCover       — one handover: who is away, who covers, until when.
 RepCoverLead   — exactly which clients the handover moved, so only those are given back.
+RepCoverItem   — exactly which tasks and appointments it moved (kind = task | appointment).
 """
 
 from datetime import date, datetime, timezone
@@ -35,6 +39,7 @@ class RepCover(Base):
                                                     comment="NULL when ended automatically on the return date")
 
     leads: Mapped[list["RepCoverLead"]] = relationship(back_populates="cover", cascade="all, delete-orphan", lazy="selectin")
+    items: Mapped[list["RepCoverItem"]] = relationship(back_populates="cover", cascade="all, delete-orphan", lazy="selectin")
 
     __table_args__ = (Index("ix_rep_covers_status_return", "status", "return_date"),)
 
@@ -46,3 +51,13 @@ class RepCoverLead(Base):
     lead_id: Mapped[int] = mapped_column(Integer, ForeignKey("leads.id", ondelete="CASCADE"), primary_key=True)
 
     cover: Mapped[RepCover] = relationship(back_populates="leads")
+
+
+class RepCoverItem(Base):
+    __tablename__ = "rep_cover_items"
+
+    cover_id: Mapped[int] = mapped_column(Integer, ForeignKey("rep_covers.id", ondelete="CASCADE"), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20), primary_key=True, comment="task | appointment")
+    item_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+
+    cover: Mapped[RepCover] = relationship(back_populates="items")

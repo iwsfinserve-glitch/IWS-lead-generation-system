@@ -2,13 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { CalendarOff, ArrowRight } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
-import { endCover, getCoverOptions, getCovers, startCover } from '../api/coversApi';
+import { endCover, getCoverOptions, getCoverPreview, getCovers, startCover } from '../api/coversApi';
 import { useAuth } from '../context/AuthContext';
-import { formatDate } from '../utils/dates';
+import { formatDate, formatDateTime } from '../utils/dates';
 
 /**
  * Leave cover (IWS call, 10 Dec 2026): when an RM is away, their clients go to a colleague until a return
  * date, with all their history (notes, emails). On that date they come back automatically.
+ * IWS answer, 14 Dec 2026: their open tasks go too; meetings go only if ticked (the RM decides).
  * An RM arranges it for themselves; a manager for their team; admin and Back Office for anyone.
  */
 export default function LeaveCoverPage() {
@@ -17,6 +18,8 @@ export default function LeaveCoverPage() {
   const [covers, setCovers] = useState([]);
   const [form, setForm] = useState({ away_user_id: '', cover_user_id: '', return_date: '', reason: '' });
   const [saving, setSaving] = useState(false);
+  const [preview, setPreview] = useState(null);       // { open_tasks, appointments: [...] } for the chosen person and date
+  const [picked, setPicked] = useState([]);           // appointment ids to hand over
 
   const load = useCallback(() => {
     getCovers().then(setCovers).catch(() => toast.error('Could not load leave cover'));
@@ -30,6 +33,18 @@ export default function LeaveCoverPage() {
     load();
   }, [load]);
 
+  useEffect(() => {
+    setPreview(null);
+    setPicked([]);
+    if (!form.away_user_id || !form.return_date) return;
+    let live = true;
+    getCoverPreview(form.away_user_id, form.return_date)
+      .then((p) => { if (live) setPreview(p); })
+      .catch(() => { if (live) toast.error('Could not load the tasks and meetings'); });
+    return () => { live = false; };
+  }, [form.away_user_id, form.return_date]);
+
+  const togglePick = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
   const awayName = options?.away.find((p) => String(p.id) === form.away_user_id)?.name;
   const coverName = options?.cover.find((p) => String(p.id) === form.cover_user_id)?.name;
@@ -40,15 +55,18 @@ export default function LeaveCoverPage() {
     e.preventDefault();
     if (!ready) { toast.error('Choose who is away, who covers, and the return date'); return; }
     const isMe = Number(form.away_user_id) === user?.id;
+    const tasks = preview?.open_tasks || 0;
+    const extra = [tasks ? `${tasks} open task(s)` : '', picked.length ? `${picked.length} meeting(s)` : ''].filter(Boolean).join(' and ');
     const sure = window.confirm(
-      `${isMe ? 'All your clients' : `All of ${awayName}'s clients`} will move to ${coverName} until ${formatDate(form.return_date)}, ` +
-      `then come back automatically. ${coverName} will see their notes and emails. Continue?`);
+      `${isMe ? 'All your clients' : `All of ${awayName}'s clients`}${extra ? ` and ${extra}` : ''} will move to ${coverName} ` +
+      `until ${formatDate(form.return_date)}, then come back automatically. ${coverName} will see their notes and emails. Continue?`);
     if (!sure) return;
     setSaving(true);
     try {
       const c = await startCover({ away_user_id: Number(form.away_user_id), cover_user_id: Number(form.cover_user_id),
-        return_date: form.return_date, reason: form.reason.trim() || null });
-      toast.success(`${c.clients} client(s) moved to ${c.cover_name} until ${formatDate(c.return_date)}`);
+        return_date: form.return_date, reason: form.reason.trim() || null, appointment_ids: picked });
+      toast.success(`${c.clients} client(s), ${c.tasks} task(s) and ${c.appointments} meeting(s) moved to ${c.cover_name} ` +
+        `until ${formatDate(c.return_date)}`);
       setForm((f) => ({ ...f, cover_user_id: '', return_date: '', reason: '' }));
       load();
     } catch (err) {
@@ -83,8 +101,9 @@ export default function LeaveCoverPage() {
             <CalendarOff size={18} /> Hand clients over while someone is away
           </h2>
           <p style={{ margin: '0 0 14px', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-            The colleague gets all the clients, with their notes and emails. On the return date the
-            clients go back automatically. A client someone moves to another person in the meantime stays there.
+            The colleague gets all the clients, with their notes and emails, and all open tasks. You choose which
+            upcoming meetings the colleague should attend. On the return date the clients, tasks still open and
+            meetings not yet held go back automatically. Anything moved to another person in the meantime stays there.
           </p>
           {options && options.away.length === 0 && (
             <p style={{ color: 'var(--text-muted)' }}>There is nobody you can arrange cover for.</p>
@@ -119,6 +138,29 @@ export default function LeaveCoverPage() {
                 <input className="form-input" id="cover-reason" maxLength={300} placeholder="e.g. Annual leave" value={form.reason}
                   onChange={(e) => set('reason', e.target.value)} />
               </div>
+              {preview && (
+                <div style={{ gridColumn: '1 / -1', fontSize: '0.88rem' }} id="cover-preview">
+                  <div style={{ marginBottom: 6 }}>
+                    <strong>{preview.open_tasks}</strong> open task(s) will move to {coverName || 'the colleague'}.
+                  </div>
+                  {preview.appointments.length === 0 ? (
+                    <div style={{ color: 'var(--text-muted)' }}>No meetings before the return date.</div>
+                  ) : (
+                    <fieldset style={{ border: '1px solid var(--border)', borderRadius: 8, padding: '8px 12px', margin: 0 }}>
+                      <legend style={{ padding: '0 4px', fontWeight: 600 }}>
+                        Meetings before the return date: tick the ones {coverName || 'the colleague'} should attend
+                      </legend>
+                      <div style={{ color: 'var(--text-muted)', marginBottom: 6 }}>Unticked meetings stay with {awayName}.</div>
+                      {preview.appointments.map((m) => (
+                        <label key={m.id} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '3px 0', cursor: 'pointer' }}>
+                          <input type="checkbox" checked={picked.includes(m.id)} onChange={() => togglePick(m.id)} id={`cover-appt-${m.id}`} />
+                          <span><strong>{formatDateTime(m.start_time)}</strong> · {m.title}{m.client ? ` · ${m.client}` : ''}</span>
+                        </label>
+                      ))}
+                    </fieldset>
+                  )}
+                </div>
+              )}
               <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                 <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
                   {ready && <>{awayName} <ArrowRight size={13} /> {coverName} until {formatDate(form.return_date)}</>}
@@ -140,6 +182,7 @@ export default function LeaveCoverPage() {
                   {active.map((c) => (
                     <tr key={c.id} style={{ borderTop: '1px solid var(--border)' }}>
                       <td style={cell}><strong>{c.away_name}</strong> is away · <strong>{c.cover_name}</strong> covers {c.clients} client(s)
+                        {c.tasks > 0 && `, ${c.tasks} task(s)`}{c.appointments > 0 && `, ${c.appointments} meeting(s)`}
                         {c.reason && <div style={{ color: 'var(--text-muted)' }}>{c.reason}</div>}
                       </td>
                       <td style={cell}>Back on <strong>{formatDate(c.return_date)}</strong></td>
