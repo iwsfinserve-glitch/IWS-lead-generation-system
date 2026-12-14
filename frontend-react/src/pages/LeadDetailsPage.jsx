@@ -14,6 +14,7 @@ import CreateTaskModal from '../components/modals/CreateTaskModal';
 import ClientTasksAppointments from '../components/common/ClientTasksAppointments';
 import ClientCalls from '../components/common/ClientCalls';
 import ClientNotes from '../components/common/ClientNotes';
+import CatchUpCard from '../components/common/CatchUpCard';
 import LeadUpdateRequestModal from '../components/modals/LeadUpdateRequestModal';
 import { formatDate, formatTime } from '../utils/dates';
 
@@ -500,6 +501,7 @@ export default function LeadDetailsPage() {
         )}
 
         {/* Lasting client notes: the RM edits, the manager reads (IWS meeting, 10 Dec 2026) */}
+        <CatchUpCard leadId={id} />
         <ClientNotes leadId={id} onChange={() => getLeadTimeline(id).then(setTimeline).catch(() => {})} />
 
         {/* Two-column layout */}

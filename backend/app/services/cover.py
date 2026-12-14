@@ -104,9 +104,9 @@ async def start_cover(db: AsyncSession, *, away: User, cover: User, return_date,
     return record
 
 
-async def end_cover(db: AsyncSession, record: RepCover, *, by: User | None) -> tuple[int, int]:
+async def end_cover(db: AsyncSession, record: RepCover, *, by: User | None) -> tuple[int, int, int, int]:
     """Give the clients back. A client someone has since moved to a third person stays there.
-    Returns (given back, left where they are). Commits."""
+    Returns (clients given back, clients left where they are, tasks given back, meetings given back). Commits."""
     away = await db.get(User, record.away_user_id)
     cover = await db.get(User, record.cover_user_id)
     lead_ids = [cl.lead_id for cl in record.leads]
@@ -140,7 +140,7 @@ async def end_cover(db: AsyncSession, record: RepCover, *, by: User | None) -> t
                                   message=f"{back} client(s){extra} went back to {away.name if away else 'your colleague'}.")
     await db.commit()
     logger.info("Leave cover %s ended (%s): %d back, %d stayed", record.id, "manual" if by else "automatic", back, stayed)
-    return back, stayed
+    return back, stayed, tasks_back, meetings_back
 
 
 async def _give_back_items(db: AsyncSession, record: RepCover) -> tuple[int, int]:

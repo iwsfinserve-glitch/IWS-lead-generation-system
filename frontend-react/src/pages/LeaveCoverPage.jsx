@@ -80,7 +80,9 @@ export default function LeaveCoverPage() {
     if (!window.confirm(`End the cover now? ${c.away_name}'s clients go back to ${c.away_name} straight away.`)) return;
     try {
       const r = await endCover(c.id);
-      toast.success(`${r.given_back} client(s) back with ${r.away_name}` +
+      const more = [r.tasks_given_back ? `${r.tasks_given_back} task(s)` : '', r.meetings_given_back ? `${r.meetings_given_back} meeting(s)` : '']
+        .filter(Boolean).join(' and ');
+      toast.success(`${r.given_back} client(s)${more ? ` and ${more}` : ''} back with ${r.away_name}` +
         (r.left_with_others ? `; ${r.left_with_others} had been moved to someone else and stay there` : ''));
       load();
     } catch (err) {

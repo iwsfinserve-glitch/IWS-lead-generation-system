@@ -77,6 +77,7 @@ async def test_end_gives_back_open_tasks_and_future_meetings(client, sales_rep_t
     # meanwhile the colleague finishes nothing; end early
     res = await client.post(f"{URL}/{cover_id}/end", headers=auth_headers(manager_token))
     assert res.status_code == 200, res.text
+    assert (res.json()["tasks_given_back"], res.json()["meetings_given_back"]) == (1, 1)
     rep = office["rep"].id
     assert await owner(db_session, Task, work["open"]) == rep
     assert await owner(db_session, Appointment, work["m1"]) == rep

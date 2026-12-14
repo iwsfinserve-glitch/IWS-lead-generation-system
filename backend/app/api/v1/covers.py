@@ -173,6 +173,7 @@ async def end_cover_early(cover_id: int, db: AsyncSession = Depends(get_db), cur
         raise HTTPException(status_code=404, detail="Leave cover not found")
     if record.status != "active":
         raise HTTPException(status_code=400, detail="This leave cover has already ended")
-    back, stayed = await end_cover(db, record, by=current_user)
+    back, stayed, tasks_back, meetings_back = await end_cover(db, record, by=current_user)
     await db.refresh(record)
-    return {**_row(record, await _names(db, [record])), "given_back": back, "left_with_others": stayed}
+    return {**_row(record, await _names(db, [record])), "given_back": back, "left_with_others": stayed,
+            "tasks_given_back": tasks_back, "meetings_given_back": meetings_back}
