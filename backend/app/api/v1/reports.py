@@ -33,6 +33,7 @@ from app.db.base import User, Lead, LeadTimeline, Appointment, Task as TaskModel
 from app.models.enums import UserRole
 from app.api.dependencies import get_current_user, require_roles
 from app.api.helpers import get_lead_or_404
+from app.ai.exceptions import friendly_ai_error
 from app.services.ai_report_generator import (
     generate_lead_journey_report,
     generate_periodic_leads_report,
@@ -323,7 +324,7 @@ async def lead_journey_report(
     try:
         narrative = await generate_lead_journey_report(timeline_data, lead.name)
     except AIReportError as exc:
-        raise HTTPException(status_code=503, detail=f"AI report generation unavailable: {exc}")
+        raise HTTPException(status_code=503, detail=friendly_ai_error(exc))
     metrics = {
         "total_events": len(timeline_data),
         "by_event_type": {et: sum(1 for t in timeline_data if t["event_type"] == et)
@@ -358,7 +359,7 @@ async def lead_journey_report_download(
     try:
         narrative = await generate_lead_journey_report(timeline_data, lead.name)
     except AIReportError as exc:
-        raise HTTPException(status_code=503, detail=f"AI report generation unavailable: {exc}")
+        raise HTTPException(status_code=503, detail=friendly_ai_error(exc))
     metrics = {
         "total_events": len(timeline_data),
         "by_event_type": {et: sum(1 for t in timeline_data if t["event_type"] == et)
@@ -443,7 +444,7 @@ async def periodic_leads_report(
             summary, summary["period_label"], summary["target_name"]
         )
     except AIReportError as exc:
-        raise HTTPException(status_code=503, detail=f"AI report generation unavailable: {exc}")
+        raise HTTPException(status_code=503, detail=friendly_ai_error(exc))
     title = f"Leads Report — {summary['target_name']} ({summary['period_label']})"
     buf = build_docx_report(title, narrative, summary, "periodic_leads")
     docx_b64 = base64.b64encode(buf.read()).decode()
@@ -471,7 +472,7 @@ async def periodic_leads_report_download(
             summary, summary["period_label"], summary["target_name"]
         )
     except AIReportError as exc:
-        raise HTTPException(status_code=503, detail=f"AI report generation unavailable: {exc}")
+        raise HTTPException(status_code=503, detail=friendly_ai_error(exc))
     title = f"Leads Report — {summary['target_name']} ({summary['period_label']})"
     buf = build_docx_report(title, narrative, summary, "periodic_leads")
     return StreamingResponse(
@@ -505,7 +506,7 @@ async def user_performance_report(
             metrics, period_label, target_user.name, target_user.role.value
         )
     except AIReportError as exc:
-        raise HTTPException(status_code=503, detail=f"AI report generation unavailable: {exc}")
+        raise HTTPException(status_code=503, detail=friendly_ai_error(exc))
     title = f"Performance Review — {target_user.name} ({period_label})"
     buf = build_docx_report(title, narrative, metrics, "user_performance")
     docx_b64 = base64.b64encode(buf.read()).decode()
@@ -540,7 +541,7 @@ async def user_performance_report_download(
             metrics, period_label, target_user.name, target_user.role.value
         )
     except AIReportError as exc:
-        raise HTTPException(status_code=503, detail=f"AI report generation unavailable: {exc}")
+        raise HTTPException(status_code=503, detail=friendly_ai_error(exc))
     title = f"Performance Review — {target_user.name} ({period_label})"
     buf = build_docx_report(title, narrative)
     return StreamingResponse(
@@ -636,7 +637,7 @@ async def team_performance_report(
     try:
         narrative = await generate_team_performance_report(metrics_for_ai)
     except AIReportError as exc:
-        raise HTTPException(status_code=503, detail=f"AI report generation unavailable: {exc}")
+        raise HTTPException(status_code=503, detail=friendly_ai_error(exc))
     title = f"Team Performance Digest — {data['team_label']} ({period_label})"
     buf = build_docx_report(title, narrative, data, "team_performance")
     docx_b64 = base64.b64encode(buf.read()).decode()
@@ -665,7 +666,7 @@ async def team_performance_report_download(
     try:
         narrative = await generate_team_performance_report(metrics_for_ai)
     except AIReportError as exc:
-        raise HTTPException(status_code=503, detail=f"AI report generation unavailable: {exc}")
+        raise HTTPException(status_code=503, detail=friendly_ai_error(exc))
     buf = build_docx_report(f"Team Performance Digest — {data['team_label']} ({period_label})", narrative)
     return StreamingResponse(
         buf,

@@ -16,8 +16,8 @@ class AISettings(BaseSettings):
     """
 
     # Model & generation params
-    AI_MODEL_NAME: str = "gemini-2.5-flash"
-    AI_REPORT_MODEL_NAME: str = "gemini-2.5-flash"
+    AI_MODEL_NAME: str = "gemini-3.5-flash-lite"   # 2.5-flash was withdrawn for new users (Dec 2026)
+    AI_REPORT_MODEL_NAME: str = "gemini-3.5-flash-lite"
     AI_TEMPERATURE: float = 0.2          # Low temperature → more deterministic scoring
     AI_MAX_OUTPUT_TOKENS: int = 2048
 

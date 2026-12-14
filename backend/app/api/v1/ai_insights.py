@@ -28,7 +28,7 @@ from app.ai.config import ai_settings
 from app.ai.features.lead_scoring import LeadScoringFeature, LeadScoreResult
 from app.ai.features.contact_timing import ContactTimingFeature, ContactTimingResult
 from app.ai.features.client_classification import ClientClassificationFeature, ClientClassificationResult
-from app.ai.exceptions import AIServiceError
+from app.ai.exceptions import AIServiceError, friendly_ai_error
 from app.schemas.ai_insight import LeadScoreRead, ContactTimingRead, ClientClassificationRead, AIUnavailableResponse
 from app.api.dependencies import get_current_user
 from app.api.helpers import get_lead_or_404
@@ -180,7 +180,7 @@ async def score_lead(
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"AI service unavailable: {str(exc)}",
+            detail=friendly_ai_error(exc),
         )
 
     # Persist insight row
@@ -335,7 +335,7 @@ async def analyze_contact_timing(
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"AI service unavailable: {str(exc)}",
+            detail=friendly_ai_error(exc),
         )
 
     # Persist insight — even sparse-data results are stored so the UI
@@ -513,7 +513,7 @@ async def classify_client(
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="AI service is temporarily unavailable. Please try again later.",
+            detail=friendly_ai_error(exc),
         )
 
     now = datetime.now(timezone.utc)
