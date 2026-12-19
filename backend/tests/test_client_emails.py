@@ -1,10 +1,11 @@
-"""Client email history from Gmail (IWS, Dec 2026: RMs use work email on Google Workspace).
+"""Client email history from Gmail (IWS, Dec 2026: Google Workspace; RMs share fin@ / fin2@ in the CRM).
 
 Gmail is never called in tests: the fetch is replaced by fake message metadata.
 - Off by default: the list is empty and fetching is refused with a plain message.
 - When on: emails to/from the client are stored once (no duplicates), direction is right, and emails
   the CRM itself sent are skipped (they are already on the Activity).
-- Others who can open the client see the list, but the Gmail link only for the mailbox owner.
+- A shared mailbox: when a second person connected to the same fin@ fetches, nothing is stored twice.
+- Everyone who can open the client sees the list and which mailbox each email is in.
 - Plain messages when Google is not connected, lacks the read permission, or the client has no email.
 """
 
@@ -27,6 +28,7 @@ pytestmark = pytest.mark.asyncio
 FETCH = "app.services.gmail_history.fetch_client_messages"
 CREDS = "app.services.gmail_history.get_google_credentials"
 CLIENT = "client.one@example.com"
+BOX = "fin@iws-test.example"   # a shared company mailbox
 
 
 def msg(mid, sender, to, subject, snippet, ms=1765800000000):
@@ -75,7 +77,7 @@ async def test_fetch_stores_once_and_skips_crm_sent(client, sales_rep_token, lea
     db_session.add(LeadTimeline(lead_id=lead.id, user_id=sales_rep_user.id, event_type="email_sent",
                                 event_metadata={"subject": "Factsheet", "gmail_message_id": "m3"}))
     await db_session.commit()
-    with patch(CREDS, return_value=object()), patch(FETCH, return_value=MESSAGES):
+    with patch(CREDS, return_value=object()), patch(FETCH, return_value=(BOX, MESSAGES)):
         res = await client.post(url(lead, "/fetch"), headers=auth_headers(sales_rep_token))
         again = await client.post(url(lead, "/fetch"), headers=auth_headers(sales_rep_token))
     assert res.status_code == 200, res.text
@@ -85,15 +87,23 @@ async def test_fetch_stores_once_and_skips_crm_sent(client, sales_rep_token, lea
     newest, older = body["items"]
     assert newest["subject"] == "Re: Question about SIP" and newest["direction"] == "out"
     assert older["direction"] == "in" and older["snippet"] == "Can we meet & talk?"
-    assert newest["mailbox"] == "Test Rep" and newest["open_url"].endswith("#all/tm2")
+    assert newest["mailbox"] == BOX and newest["fetched_by"] == "Test Rep"
+    assert newest["open_url"] == "https://mail.google.com/mail/u/?authuser=fin%40iws-test.example#all/tm2"
 
 
-async def test_others_see_list_without_gmail_link(client, sales_rep_token, admin_token, lead, gmail_on):
-    with patch(CREDS, return_value=object()), patch(FETCH, return_value=MESSAGES[:1]):
+async def test_shared_mailbox_stored_once(client, sales_rep_token, admin_token, lead, gmail_on):
+    with patch(CREDS, return_value=object()), patch(FETCH, return_value=(BOX, MESSAGES[:1])):
         await client.post(url(lead, "/fetch"), headers=auth_headers(sales_rep_token))
-    res = await client.get(url(lead), headers=auth_headers(admin_token))
-    assert res.status_code == 200 and len(res.json()["items"]) == 1
-    assert res.json()["items"][0]["open_url"] is None
+        # someone else connected to the same fin@ mailbox fetches the same client
+        res = await client.post(url(lead, "/fetch"), headers=auth_headers(admin_token))
+    assert res.status_code == 200 and res.json()["added"] == 0 and len(res.json()["items"]) == 1
+    item = res.json()["items"][0]
+    assert item["mailbox"] == BOX and item["fetched_by"] == "Test Rep" and item["open_url"]
+
+    # a different mailbox (e.g. fin2@) holding a copy of the same email is its own entry
+    with patch(CREDS, return_value=object()), patch(FETCH, return_value=("fin2@iws-test.example", MESSAGES[:1])):
+        res = await client.post(url(lead, "/fetch"), headers=auth_headers(admin_token))
+    assert res.json()["added"] == 1 and len(res.json()["items"]) == 2
 
 
 async def test_rm_outside_team_cannot_see_or_fetch(client, lead, db_session, gmail_on):
@@ -101,7 +111,7 @@ async def test_rm_outside_team_cannot_see_or_fetch(client, lead, db_session, gma
                         phone_number="9999900082", hashed_password=hash_password("other123"), role=UserRole.sales_rep))
     await db_session.commit()
     token = (await client.post("/api/v1/auth/login", data={"username": "other2@example.com", "password": "other123"})).json()["access_token"]
-    with patch(FETCH, return_value=MESSAGES) as fetch:
+    with patch(FETCH, return_value=(BOX, MESSAGES)) as fetch:
         assert (await client.get(url(lead), headers=auth_headers(token))).status_code in (403, 404)
         assert (await client.post(url(lead, "/fetch"), headers=auth_headers(token))).status_code in (403, 404)
     fetch.assert_not_called()

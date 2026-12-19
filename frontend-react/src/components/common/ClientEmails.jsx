@@ -5,9 +5,10 @@ import { getClientEmails, fetchClientEmails } from '../../api/clientEmailsApi';
 import { formatDateTime } from '../../utils/dates';
 
 /**
- * Client email history from Gmail (RMs use their work email on Google). Emails written in Gmail to or
- * from this client, next to the ones sent from the CRM (those are on the Activity tab). "Fetch from my
- * Gmail" reads only the signed-in person's own mailbox. Only the subject and first lines are kept.
+ * Client email history from Gmail (IWS uses Google Workspace; RMs share fin@ / fin2@). Emails written in
+ * Gmail to or from this client, next to the ones sent from the CRM (those are on the Activity tab). "Fetch
+ * from my Gmail" reads only the mailbox the signed-in person connected; each email shows which mailbox it
+ * is in. Only the subject and first lines are kept.
  * Hidden completely until the admin switches the feature on.
  */
 export default function ClientEmails({ leadId }) {
@@ -48,7 +49,7 @@ export default function ClientEmails({ leadId }) {
         </h3>
         {data.client_has_email && (
           <button className="btn btn-ghost btn-sm" onClick={run} disabled={busy} id="client-emails-fetch"
-            title={data.google_connected ? 'Looks in your own Gmail for emails with this client' : 'Connect Google on the Appointments page first'}>
+            title={data.google_connected ? 'Looks in the Gmail you connected (e.g. fin@) for emails with this client' : 'Connect Google on the Appointments page first'}>
             <RefreshCw size={13} /> {busy ? 'Looking…' : 'Fetch from my Gmail'}
           </button>
         )}
@@ -69,7 +70,7 @@ export default function ClientEmails({ leadId }) {
               ? <ArrowDownLeft size={14} aria-label="From the client" color="#16a34a" />
               : <ArrowUpRight size={14} aria-label="To the client" color="#2563eb" />}
             <strong style={{ overflowWrap: 'anywhere' }}>{e.subject || '(no subject)'}</strong>
-            <span style={muted}>{formatDateTime(e.sent_at)} · {e.direction === 'in' ? 'from client' : 'to client'}{e.mailbox ? ` · ${e.mailbox}'s Gmail` : ''}</span>
+            <span style={muted}>{formatDateTime(e.sent_at)} · {e.direction === 'in' ? 'from client' : 'to client'}{e.mailbox ? ` · ${e.mailbox}` : ''}</span>
             {e.open_url && (
               <a href={e.open_url} target="_blank" rel="noreferrer" style={{ ...muted, display: 'inline-flex', gap: 3, alignItems: 'center' }}>
                 Open in Gmail <ExternalLink size={11} />

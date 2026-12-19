@@ -2,10 +2,12 @@
 Client email history (Gmail) on the client page. See app/models/client_email.py and app/services/gmail_history.py.
 
 GET  /leads/{id}/client-emails         the stored list (anyone who can open the client)
-POST /leads/{id}/client-emails/fetch   fetch new ones from MY OWN Gmail, then return the list
+POST /leads/{id}/client-emails/fetch   fetch new ones from the Gmail I connected (e.g. fin@), then return the list
 
 Off until the server setting GMAIL_READ_ENABLED is on (IWS's Google sign-in must be "Internal" first).
 """
+
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -35,8 +37,9 @@ async def _lead(db: AsyncSession, lead_id: int, user: User) -> Lead:
 async def _listing(db: AsyncSession, lead: Lead, user: User) -> dict:
     rows = (await db.execute(select(ClientEmail).where(ClientEmail.lead_id == lead.id)
                              .order_by(ClientEmail.sent_at.desc()).limit(LIST_LIMIT))).scalars().all()
-    owner_ids = {r.mailbox_user_id for r in rows if r.mailbox_user_id}
-    names = dict((await db.execute(select(User.id, User.name).where(User.id.in_(owner_ids)))).all()) if owner_ids else {}
+    fetcher_ids = {r.mailbox_user_id for r in rows if r.mailbox_user_id}
+    names = dict((await db.execute(select(User.id, User.name).where(User.id.in_(fetcher_ids))))
+                 .all()) if fetcher_ids else {}
     return {
         "enabled": settings.GMAIL_READ_ENABLED,
         "google_connected": user.google_refresh_token is not None,
@@ -44,10 +47,11 @@ async def _listing(db: AsyncSession, lead: Lead, user: User) -> dict:
         "items": [{
             "id": r.id, "direction": r.direction, "from": r.from_addr, "to": r.to_addr,
             "subject": r.subject, "snippet": r.snippet, "sent_at": r.sent_at.isoformat(),
-            "mailbox": names.get(r.mailbox_user_id),
-            # A Gmail link only works in the owner's own mailbox.
-            "open_url": f"https://mail.google.com/mail/u/0/#all/{r.thread_id}"
-                        if r.thread_id and r.mailbox_user_id == user.id else None,
+            "mailbox": r.mailbox_address, "fetched_by": names.get(r.mailbox_user_id),
+            # Opens the email in that mailbox. Gmail itself only lets in people signed in to it, so the
+            # link is safe to show to everyone (a shared fin@ is used by several staff).
+            "open_url": f"https://mail.google.com/mail/u/?authuser={quote(r.mailbox_address)}#all/{r.thread_id}"
+                        if r.thread_id else None,
         } for r in rows],
     }
 

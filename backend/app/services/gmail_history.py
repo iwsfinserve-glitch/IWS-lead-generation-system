@@ -1,6 +1,6 @@
 """
-Client email history from Gmail: fetch emails to or from a client's address out of ONE staff member's
-own mailbox, when that person asks (button on the client page). See app/models/client_email.py.
+Client email history from Gmail: fetch emails to or from a client's address out of the mailbox the
+person connected to Google (often a shared one such as fin@), when they ask. See app/models/client_email.py.
 
 Kept: subject, Gmail's snippet (first ~200 characters), sender, recipients, time. Not kept: full text,
 attachments. Emails the CRM itself sent are already on the Activity, so they are skipped here.
@@ -39,9 +39,11 @@ def _headers(msg: dict) -> dict:
     return {h.get("name", "").lower(): h.get("value", "") for h in (msg.get("payload") or {}).get("headers", [])}
 
 
-def fetch_client_messages(creds, client_email: str, days: int = DAYS_BACK, limit: int = MAX_MESSAGES) -> list[dict]:
-    """Blocking Google calls (run in a thread). Returns the raw metadata of matching messages, newest first."""
+def fetch_client_messages(creds, client_email: str, days: int = DAYS_BACK,
+                          limit: int = MAX_MESSAGES) -> tuple[str, list[dict]]:
+    """Blocking Google calls (run in a thread). Returns (mailbox address, raw metadata of matching messages)."""
     service = build("gmail", "v1", credentials=creds, cache_discovery=False)
+    mailbox = (service.users().getProfile(userId="me").execute().get("emailAddress") or "").lower()
     addr = client_email.replace('"', "").strip()
     query = f'(from:"{addr}" OR to:"{addr}" OR cc:"{addr}") newer_than:{days}d'
     ids, page = [], None
@@ -56,16 +58,16 @@ def fetch_client_messages(creds, client_email: str, days: int = DAYS_BACK, limit
     for mid in ids:
         out.append(service.users().messages().get(
             userId="me", id=mid, format="metadata", metadataHeaders=["From", "To", "Cc", "Subject"]).execute())
-    return out
+    return mailbox, out
 
 
-def _row(lead_id: int, user_id: int, client_email: str, msg: dict) -> ClientEmail:
+def _row(lead_id: int, user_id: int, mailbox: str, client_email: str, msg: dict) -> ClientEmail:
     h = _headers(msg)
     sender = parseaddr(h.get("from", ""))[1].lower()
     recipients = ", ".join(a for _, a in getaddresses([h.get("to", ""), h.get("cc", "")]) if a)
     sent_ms = int(msg.get("internalDate") or 0)
     return ClientEmail(
-        lead_id=lead_id, mailbox_user_id=user_id, gmail_id=msg["id"], thread_id=msg.get("threadId"),
+        lead_id=lead_id, mailbox_user_id=user_id, mailbox_address=mailbox[:320], gmail_id=msg["id"], thread_id=msg.get("threadId"),
         direction="in" if sender == client_email.lower() else "out",
         from_addr=(h.get("from") or "")[:320] or None, to_addr=recipients or None,
         subject=(h.get("subject") or "")[:500] or None,
@@ -75,12 +77,12 @@ def _row(lead_id: int, user_id: int, client_email: str, msg: dict) -> ClientEmai
 
 
 async def sync_client_emails(db: AsyncSession, user, lead) -> dict:
-    """Fetch from `user`'s mailbox and store new emails for `lead`. Returns {"found", "added"}. Commits."""
+    """Fetch from the mailbox `user` connected; store new emails for `lead`. Returns {"found", "added", "mailbox"}."""
     creds = get_google_credentials(user)
     if not creds:
         raise GmailNotConnected()
     try:
-        messages = await asyncio.to_thread(fetch_client_messages, creds, lead.email)
+        mailbox, messages = await asyncio.to_thread(fetch_client_messages, creds, lead.email)
     except HttpError as exc:
         status = getattr(exc.resp, "status", None)
         if status == 403:
@@ -90,7 +92,7 @@ async def sync_client_emails(db: AsyncSession, user, lead) -> dict:
         raise
 
     known = set((await db.execute(select(ClientEmail.gmail_id).where(
-        ClientEmail.lead_id == lead.id, ClientEmail.mailbox_user_id == user.id))).scalars())
+        ClientEmail.lead_id == lead.id, ClientEmail.mailbox_address == mailbox))).scalars())
     sent_by_crm = {
         (t.event_metadata or {}).get("gmail_message_id")
         for t in (await db.execute(select(LeadTimeline).where(
@@ -100,9 +102,10 @@ async def sync_client_emails(db: AsyncSession, user, lead) -> dict:
     for msg in messages:
         if msg.get("id") in known or msg.get("id") in sent_by_crm:
             continue
-        db.add(_row(lead.id, user.id, lead.email, msg))
+        db.add(_row(lead.id, user.id, mailbox, lead.email, msg))
         known.add(msg["id"])
         added += 1
     await db.commit()
-    logger.info("gmail history: lead %s user %s found %s added %s", lead.id, user.id, len(messages), added)
-    return {"found": len(messages), "added": added}
+    logger.info("gmail history: lead %s user %s mailbox %s found %s added %s", lead.id, user.id, mailbox,
+                len(messages), added)
+    return {"found": len(messages), "added": added, "mailbox": mailbox}
