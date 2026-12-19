@@ -73,6 +73,9 @@ class Settings(BaseSettings):
     GOOGLE_CLIENT_SECRET: str = ""
     GOOGLE_REDIRECT_URI: str = "http://localhost:8000/api/v1/auth/google/callback"
     FRONTEND_URL: str = "http://localhost:5173"
+    # Client email history from Gmail. Off until IWS has set the Google sign-in to "Internal" (Workspace
+    # only): reading Gmail is a restricted Google permission. When on, staff reconnect Google once.
+    GMAIL_READ_ENABLED: bool = False
 
     # ── Fernet Encryption (for Google tokens stored at rest) ───────────
     ENCRYPTION_KEY: str = ""

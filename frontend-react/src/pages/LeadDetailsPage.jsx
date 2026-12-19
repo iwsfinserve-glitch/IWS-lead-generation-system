@@ -15,6 +15,7 @@ import ClientTasksAppointments from '../components/common/ClientTasksAppointment
 import ClientCalls from '../components/common/ClientCalls';
 import ClientNotes from '../components/common/ClientNotes';
 import CatchUpCard from '../components/common/CatchUpCard';
+import ClientEmails from '../components/common/ClientEmails';
 import LeadUpdateRequestModal from '../components/modals/LeadUpdateRequestModal';
 import { formatDate, formatTime } from '../utils/dates';
 
@@ -592,6 +593,9 @@ export default function LeadDetailsPage() {
 
             {/* Calls from this client: flagged if not met within 2 days (IWS meeting, 10 Dec 2026) */}
             <ClientCalls leadId={id} refreshKey={listsKey} />
+
+            {/* Emails with this client from Gmail (shown once the admin switches it on) */}
+            <ClientEmails leadId={id} />
 
             {/* Activity, tasks and appointments in one card with tabs (client profile mock-up) */}
             <div className="glass-card" style={{ padding: 20 }} id="client-tabs">

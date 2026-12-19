@@ -38,6 +38,16 @@ GOOGLE_SCOPES = [
     "https://www.googleapis.com/auth/tasks",
     "https://www.googleapis.com/auth/gmail.send",
 ]
+GMAIL_READ_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+
+# Google may hand back a slightly different set of permissions (e.g. ones granted earlier, or one the
+# person unticked). Accept that instead of failing the whole connection; features check what they need.
+os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
+
+
+def google_scopes() -> list[str]:
+    """Permissions asked for when connecting Google. Reading Gmail only when client email history is on."""
+    return GOOGLE_SCOPES + ([GMAIL_READ_SCOPE] if settings.GMAIL_READ_ENABLED else [])
 
 
 def _build_google_flow() -> Flow:
@@ -59,7 +69,7 @@ def _build_google_flow() -> Flow:
                 "redirect_uris": [settings.GOOGLE_REDIRECT_URI],
             }
         },
-        scopes=GOOGLE_SCOPES,
+        scopes=google_scopes(),
         autogenerate_code_verifier=False,
     )
 
@@ -487,6 +497,7 @@ async def google_status(
     return {
         "google_connected": current_user.google_refresh_token is not None,
         "google_configured": bool(settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET),
+        "gmail_read_enabled": settings.GMAIL_READ_ENABLED,
         "user_id": current_user.id,
     }
 

@@ -266,7 +266,7 @@ async def send_appointment_email_via_gmail(user, lead, appointment, action: str 
         message.attach(MIMEText(html_content, "html"))
 
         raw_b64 = base64.urlsafe_b64encode(message.as_bytes()).decode("utf-8")
-        service.users().messages().send(userId="me", body={"raw": raw_b64}).execute()
+        sent = service.users().messages().send(userId="me", body={"raw": raw_b64}).execute() or {}
 
         logger.info("Gmail confirmation sent to %s for appointment %s", lead.email, appointment.id)
 
@@ -281,6 +281,7 @@ async def send_appointment_email_via_gmail(user, lead, appointment, action: str 
                     "appointment_id": appointment.id,
                     "recipient": lead.email,
                     "subject": subject,
+                    "gmail_message_id": sent.get("id"),
                 }
             ))
             await session.commit()

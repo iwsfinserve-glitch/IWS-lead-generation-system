@@ -21,6 +21,7 @@ from app.models.whatsapp_message import WhatsAppMessage, MessageDirection, Messa
 from app.models.cover import RepCover, RepCoverItem, RepCoverLead
 from app.models.client_call import ClientCall
 from app.models.client_notes import ClientNotes
+from app.models.client_email import ClientEmail
 
 __all__ = [
     "Base",
