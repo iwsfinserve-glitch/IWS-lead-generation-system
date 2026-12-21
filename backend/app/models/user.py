@@ -69,10 +69,10 @@ class User(Base):
     )
     notifications: Mapped[list["Notification"]] = relationship(        # noqa: F821
         "Notification", back_populates="user",
-        foreign_keys="[Notification.user_id]", lazy="noload",
+        foreign_keys="[Notification.user_id]", lazy="raise", passive_deletes=True,  # never read in code; the database clears the link on delete (SQLAlchemy 2.1 retires "noload")
     )
     whatsapp_messages: Mapped[list["WhatsAppMessage"]] = relationship(  # noqa: F821
-        "WhatsAppMessage", back_populates="user", lazy="noload",
+        "WhatsAppMessage", back_populates="user", lazy="raise", passive_deletes=True,
     )
 
     # ── Role helper properties ────────────────────────────────────────
@@ -87,6 +87,15 @@ class User(Base):
     @property
     def is_admin(self) -> bool:
         return self.role == UserRole.admin
+
+    @property
+    def is_back_office(self) -> bool:
+        return self.role == UserRole.back_office
+
+    @property
+    def is_office_wide(self) -> bool:
+        """Admin or Back Office: work across every team (all leads, any assignee, all requests)."""
+        return self.role in (UserRole.admin, UserRole.back_office)
 
     def __repr__(self) -> str:
         return f"<User id={self.id} username={self.username!r} role={self.role.value}>"

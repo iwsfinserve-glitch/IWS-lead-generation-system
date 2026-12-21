@@ -2,7 +2,7 @@ import { NavLink, useNavigate } from 'react-router-dom';
 import { useState, useEffect } from 'react';
 import {
   LayoutDashboard, Users, Users2, Target, Calendar, CheckSquare,
-  BarChart3, LogOut, X, FileEdit, Mail, ChevronRight, MessageCircle
+  BarChart3, LogOut, X, FileEdit, Mail, ChevronRight, CalendarOff
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
@@ -14,8 +14,8 @@ const navItems = [
   { to: '/appointments', icon: Calendar,         label: 'Appointments' },
   { to: '/tasks',        icon: CheckSquare,      label: 'Tasks' },
   { to: '/emails',       icon: Mail,             label: 'Email Leads' },
-  { to: '/chats',        icon: MessageCircle,    label: 'WhatsApp' },
   { to: '/reports',      icon: BarChart3,        label: 'Reports' },
+  { to: '/leave-cover',  icon: CalendarOff,      label: 'Leave Cover' },
 ];
 
 const adminItems = [
@@ -30,7 +30,7 @@ function getInitials(name = '') {
   return name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2);
 }
 
-const ROLE_LABELS = { admin: 'Admin', manager: 'Manager', sales_rep: 'RM' };
+const ROLE_LABELS = { admin: 'Admin', manager: 'Manager', sales_rep: 'RM', back_office: 'Back Office' };
 
 // ── Logout confirmation modal ──────────────────────────────────────────────
 function LogoutConfirmModal({ onConfirm, onCancel }) {
@@ -73,7 +73,7 @@ function LogoutConfirmModal({ onConfirm, onCancel }) {
 }
 
 export default function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse }) {
-  const { user, logout, isAdmin, isManagerOrAdmin } = useAuth();
+  const { user, logout, isManagerOrAdmin } = useAuth();
   const navigate = useNavigate();
   const [pendingUpdateCount, setPendingUpdateCount] = useState(0);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -189,7 +189,7 @@ export default function Sidebar({ isOpen, onClose, isCollapsed, onToggleCollapse
                 </NavLink>
               ))}
 
-              {!isAdmin && managerItems.map(({ to, icon: Icon, label }) => (
+              {managerItems.map(({ to, icon: Icon, label }) => (
                 <NavLink
                   key={to}
                   to={to}

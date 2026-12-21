@@ -3,6 +3,7 @@ import Modal from '../common/Modal';
 import { useAuth } from '../../context/AuthContext';
 import { createDueDateRequest, updateTask } from '../../api/tasksApi';
 import toast from 'react-hot-toast';
+import { formatDate } from '../../utils/dates';
 
 export default function RequestDueDateModal({ task, onClose, onRequested }) {
   const { user, isManagerOrAdmin } = useAuth();
@@ -52,7 +53,7 @@ export default function RequestDueDateModal({ task, onClose, onRequested }) {
       <form onSubmit={handleSubmit} id="request-due-date-form">
         <div style={{ marginBottom: 16, padding: '12px 16px', background: 'rgba(255,255,255,0.04)', borderRadius: 8 }}>
           <div style={{ fontWeight: 700, marginBottom: 4 }}>{task?.title}</div>
-          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Current due: {task?.due || 'None'}</div>
+          <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>Current due: {task?.due ? formatDate(task.due) : 'None'}</div>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
           <div className="form-group">

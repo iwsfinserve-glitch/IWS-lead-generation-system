@@ -19,6 +19,8 @@ from app.db.session import async_session_factory
 from app.services.rollover import run_monthly_rollover
 from app.services.appointment_status import reconcile_appointment_statuses
 from app.services.task_status import reconcile_task_statuses
+from app.services.cover import end_due_covers
+from app.services.client_calls import alert_overdue_calls
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +60,26 @@ async def _reconcile_tasks_job() -> None:
             logger.exception("Scheduler: task reconcile job failed!")
 
 
+async def _end_due_covers_job() -> None:
+    """Give clients back to RMs whose leave cover has reached its return date."""
+    async with async_session_factory() as db:
+        try:
+            n = await end_due_covers(db)
+            if n:
+                logger.info(f"Scheduler: ended {n} leave cover(s) on their return date.")
+        except Exception:
+            logger.exception("Scheduler: leave cover job failed!")
+
+
+async def _client_calls_job() -> None:
+    """Tell RMs and managers about clients who called and were not met within 2 days."""
+    async with async_session_factory() as db:
+        try:
+            await alert_overdue_calls(db)
+        except Exception:
+            logger.exception("Scheduler: client calls job failed!")
+
+
 def setup_scheduler() -> None:
     """Register all background jobs with the scheduler.
 
@@ -95,3 +117,19 @@ def setup_scheduler() -> None:
         replace_existing=True,
     )
     logger.info("Scheduler: registered task_reconcile job (every 15m).")
+
+    scheduler.add_job(
+        _end_due_covers_job,
+        IntervalTrigger(minutes=15),
+        id="leave_cover_return",
+        replace_existing=True,
+    )
+    logger.info("Scheduler: registered leave_cover_return job (every 15m).")
+
+    scheduler.add_job(
+        _client_calls_job,
+        IntervalTrigger(minutes=30),
+        id="client_calls_overdue",
+        replace_existing=True,
+    )
+    logger.info("Scheduler: registered client_calls_overdue job (every 30m).")

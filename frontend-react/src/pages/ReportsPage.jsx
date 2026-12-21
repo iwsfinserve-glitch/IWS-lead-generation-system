@@ -3,7 +3,7 @@ import { FileText, Download, Loader2, BarChart3, TrendingUp, Users } from 'lucid
 import Navbar from '../components/layout/Navbar';
 import {
   BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer,
-  Legend, LineChart, Line, AreaChart, Area, CartesianGrid, ComposedChart,
+  Legend, AreaChart, Area, CartesianGrid,
 } from 'recharts';
 import {
   getLeadJourneyReport, getPeriodicLeadsReport,
@@ -185,14 +185,14 @@ function Narrative({ text }) {
     }
 
     // Bullet items
-    const bulletMatch = line.match(/^[\*\-\•]\s+(.*)/);
+    const bulletMatch = line.match(/^[*\-•]\s+(.*)/);
     if (bulletMatch) {
       listBuffer.push(bulletMatch[1]);
       return;
     }
 
     // Numbered list
-    const numMatch = line.match(/^(\d+[\.\)])\s+(.*)/);
+    const numMatch = line.match(/^(\d+[.)])\s+(.*)/);
     if (numMatch) {
       flushList();
       elements.push(
@@ -490,7 +490,7 @@ function PeriodicLeadsTab({ isManagerOrAdmin, isAdmin, allUsers, reps }) {
 }
 
 // ── Tab: Individual Performance ───────────────────────────────────
-function PerformanceTab({ isAdmin, pool, poolLabel }) {
+function PerformanceTab({ pool, poolLabel }) {
   const [selUid, setSelUid]   = useState('');
   const [dateRange, setDateRange] = useState({ preset: 'Last 30 Days', start: null, end: null });
   const [data, setData]       = useState(null);

@@ -67,13 +67,16 @@ export function AuthProvider({ children }) {
   const isAdmin          = user?.role === 'admin';
   const isManager        = user?.role === 'manager';
   const isSalesRep       = user?.role === 'sales_rep';
-  const isManagerOrAdmin = isAdmin || isManager;
+  const isBackOffice     = user?.role === 'back_office';
+  // "Can manage leads": assign, approve requests, see the administration menu. Back Office is included
+  // (IWS decision C2); deleting leads and managing users stay with isAdmin.
+  const isManagerOrAdmin = isAdmin || isManager || isBackOffice;
 
   return (
     <AuthContext.Provider value={{
       user, token, loading,
       login, logout,
-      isAdmin, isManager, isSalesRep, isManagerOrAdmin,
+      isAdmin, isManager, isSalesRep, isBackOffice, isManagerOrAdmin,
     }}>
       {children}
     </AuthContext.Provider>

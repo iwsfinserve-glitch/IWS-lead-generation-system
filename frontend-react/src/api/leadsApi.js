@@ -3,6 +3,10 @@ import api from './axiosInstance';
 export const getLeads = (params = {}) =>
   api.get('/leads/', { params }).then((r) => r.data);
 
+// One page of leads plus the total that match (server-side filters, sort and paging).
+export const getLeadsPage = (params = {}) =>
+  api.get('/leads/page', { params }).then((r) => r.data);
+
 export const getLead = (id) =>
   api.get(`/leads/${id}`).then((r) => r.data);
 
@@ -26,6 +30,10 @@ export const addTimelineNote = (id, data) =>
 
 export const updateTimelineNote = (id, entryId, data) =>
   api.patch(`/leads/${id}/timeline/${entryId}`, data).then((r) => r.data);
+
+// Correct when a note / task outcome really happened, with a reason (client profile mock-up)
+export const correctTimelineTime = (id, entryId, data) =>
+  api.post(`/leads/${id}/timeline/${entryId}/time`, data).then((r) => r.data);
 
 export const getLeadsSummary = (params = {}) =>
   api.get('/leads/summary', { params }).then((r) => r.data);

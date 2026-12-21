@@ -38,14 +38,25 @@ GOOGLE_SCOPES = [
     "https://www.googleapis.com/auth/tasks",
     "https://www.googleapis.com/auth/gmail.send",
 ]
+GMAIL_READ_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
+
+# Google may hand back a slightly different set of permissions (e.g. ones granted earlier, or one the
+# person unticked). Accept that instead of failing the whole connection; features check what they need.
+os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
+
+
+def google_scopes() -> list[str]:
+    """Permissions asked for when connecting Google. Reading Gmail only when client email history is on."""
+    return GOOGLE_SCOPES + ([GMAIL_READ_SCOPE] if settings.GMAIL_READ_ENABLED else [])
 
 
 def _build_google_flow() -> Flow:
     """Build a Google OAuth2 Flow from .env credentials."""
     if not settings.GOOGLE_CLIENT_ID or not settings.GOOGLE_CLIENT_SECRET:
         raise HTTPException(
-            status_code=500,
-            detail="Google OAuth credentials are not configured in .env",
+            status_code=503,
+            detail="Google Calendar is not set up yet. An admin needs to add IWS's Google keys "
+                   "(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET) on the server.",
         )
 
     return Flow.from_client_config(
@@ -58,7 +69,7 @@ def _build_google_flow() -> Flow:
                 "redirect_uris": [settings.GOOGLE_REDIRECT_URI],
             }
         },
-        scopes=GOOGLE_SCOPES,
+        scopes=google_scopes(),
         autogenerate_code_verifier=False,
     )
 
@@ -171,9 +182,9 @@ async def get_me(current_user: User = Depends(get_current_user)):
 @router.get("/users", response_model=list[UserRead])
 async def list_users(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_roles("admin", "manager")),
+    current_user: User = Depends(require_roles("admin", "manager", "back_office")),
 ):
-    """List all users. Admin and Manager only."""
+    """List all users. Admin, Manager and Back Office."""
     result = await db.execute(select(User).order_by(User.id))
     users = result.scalars().all()
     return [UserRead.from_orm_user(u) for u in users]
@@ -208,7 +219,7 @@ async def list_transfer_targets(
     - **Sales Rep**: Their teammates — sales reps sharing the same manager
       (manager_id == current_user.manager_id), excluding themselves.
     """
-    if current_user.is_admin:
+    if current_user.is_office_wide:
         result = await db.execute(
             select(User)
             .where(User.role.in_([UserRole.sales_rep, UserRole.manager]))
@@ -485,6 +496,8 @@ async def google_status(
     """
     return {
         "google_connected": current_user.google_refresh_token is not None,
+        "google_configured": bool(settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET),
+        "gmail_read_enabled": settings.GMAIL_READ_ENABLED,
         "user_id": current_user.id,
     }
 

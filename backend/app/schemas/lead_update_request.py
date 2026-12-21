@@ -15,6 +15,7 @@ class LeadUpdateRequestCreate(BaseModel):
     proposed_address: str | None = None
     proposed_dob: date | None = None
     proposed_source_id: int | None = None
+    proposed_source_detail: str | None = Field(None, max_length=255)
     reason: str = Field(..., min_length=1, max_length=1000)
 
 
@@ -33,6 +34,7 @@ class LeadUpdateRequestRead(BaseModel):
     proposed_dob: date | None
     proposed_source_id: int | None
     proposed_source_name: str | None = None
+    proposed_source_detail: str | None = None
 
     current_email: str | None
     current_phone: str | None
@@ -40,6 +42,7 @@ class LeadUpdateRequestRead(BaseModel):
     current_dob: date | None
     current_source_id: int | None
     current_source_name: str | None = None
+    current_source_detail: str | None = None
 
     reason: str
     status: str
@@ -50,12 +53,9 @@ class LeadUpdateRequestRead(BaseModel):
 
     @classmethod
     def from_orm_request(cls, req) -> "LeadUpdateRequestRead":
-        # Resolve source names via lead's source relationship or direct source FK
-        proposed_src_name = None
-        current_src_name = None
-        if req.lead:
-            if req.lead.source:
-                current_src_name = req.lead.source.name
+        # Names come from the request's own source columns (the snapshot), not the lead's source today.
+        proposed_src_name = req.proposed_source.name if req.proposed_source else None
+        current_src_name = req.current_source.name if req.current_source else None
         return cls(
             id=req.id,
             lead_id=req.lead_id,
@@ -70,12 +70,14 @@ class LeadUpdateRequestRead(BaseModel):
             proposed_dob=req.proposed_dob,
             proposed_source_id=req.proposed_source_id,
             proposed_source_name=proposed_src_name,
+            proposed_source_detail=req.proposed_source_detail,
             current_email=req.current_email,
             current_phone=req.current_phone,
             current_address=req.current_address,
             current_dob=req.current_dob,
             current_source_id=req.current_source_id,
             current_source_name=current_src_name,
+            current_source_detail=req.current_source_detail,
             reason=req.reason,
             status=req.status,
             created_at=req.created_at,

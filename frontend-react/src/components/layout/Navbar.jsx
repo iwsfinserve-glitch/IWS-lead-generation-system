@@ -12,6 +12,7 @@ import {
   clearAllNotifications,
 } from '../../api/notificationsApi';
 import { useTheme } from '../../context/ThemeContext';
+import { formatDateTime } from '../../utils/dates';
 
 export default function Navbar({ title }) {
   const { user } = useAuth();
@@ -374,12 +375,7 @@ export default function Navbar({ title }) {
                       {notif.message}
                     </div>
                     <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                      {new Date(notif.created_at).toLocaleString([], {
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {formatDateTime(notif.created_at)}
                     </div>
                   </div>
                 ))

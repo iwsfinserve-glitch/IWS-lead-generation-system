@@ -28,10 +28,11 @@ from app.ai.config import ai_settings
 from app.ai.features.lead_scoring import LeadScoringFeature, LeadScoreResult
 from app.ai.features.contact_timing import ContactTimingFeature, ContactTimingResult
 from app.ai.features.client_classification import ClientClassificationFeature, ClientClassificationResult
-from app.ai.exceptions import AIServiceError
+from app.ai.exceptions import AIServiceError, friendly_ai_error
 from app.schemas.ai_insight import LeadScoreRead, ContactTimingRead, ClientClassificationRead, AIUnavailableResponse
 from app.api.dependencies import get_current_user
 from app.api.helpers import get_lead_or_404
+from app.api.lead_access import ensure_can_view_lead
 
 logger = logging.getLogger(__name__)
 
@@ -51,9 +52,9 @@ async def _get_lead_or_404(lead_id: int, db: AsyncSession) -> Lead:
     return await get_lead_or_404(lead_id, db, options=AI_LEAD_LOAD_OPTIONS)
 
 
-def _check_lead_read_access(lead: Lead, user: User) -> None:
-    """All authenticated CRM users can view AI scores and contact timing."""
-    return
+async def _check_lead_read_access(db: AsyncSession, lead: Lead, user: User) -> None:
+    """AI insights follow the lead's own visibility (app.api.lead_access)."""
+    await ensure_can_view_lead(db, lead, user)
 
 
 def _check_lead_write_access(lead: Lead, user: User) -> None:
@@ -163,6 +164,7 @@ async def score_lead(
     - On AIServiceError → 503 (never 500).
     """
     lead = await _get_lead_or_404(lead_id, db)
+    await _check_lead_read_access(db, lead, current_user)
     _check_lead_write_access(lead, current_user)
 
     # Build context from ORM relationships
@@ -178,7 +180,7 @@ async def score_lead(
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"AI service unavailable: {str(exc)}",
+            detail=friendly_ai_error(exc),
         )
 
     # Persist insight row
@@ -223,7 +225,7 @@ async def get_lead_score(
     Returns 404 if no scoring has been run yet.
     """
     lead = await _get_lead_or_404(lead_id, db)
-    _check_lead_read_access(lead, current_user)
+    await _check_lead_read_access(db, lead, current_user)
 
     result = await db.execute(
         select(LeadAIInsight)
@@ -319,6 +321,7 @@ async def analyze_contact_timing(
     - On AIServiceError → 503 (only possible when data IS sufficient).
     """
     lead = await _get_lead_or_404(lead_id, db)
+    await _check_lead_read_access(db, lead, current_user)
     _check_lead_write_access(lead, current_user)
 
     context = await _build_contact_timing_context(lead, db)
@@ -332,7 +335,7 @@ async def analyze_contact_timing(
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"AI service unavailable: {str(exc)}",
+            detail=friendly_ai_error(exc),
         )
 
     # Persist insight — even sparse-data results are stored so the UI
@@ -372,7 +375,7 @@ async def get_lead_contact_timing(
     Returns 404 if contact-timing analysis has never been run for this lead.
     """
     lead = await _get_lead_or_404(lead_id, db)
-    _check_lead_read_access(lead, current_user)
+    await _check_lead_read_access(db, lead, current_user)
 
     result = await db.execute(
         select(LeadAIInsight)
@@ -496,6 +499,7 @@ async def classify_client(
       - On AIServiceError → 503 (only possible when data IS sufficient).
     """
     lead = await _get_lead_or_404(lead_id, db)
+    await _check_lead_read_access(db, lead, current_user)
     _check_lead_write_access(lead, current_user)
 
     context = await _build_classification_context(lead, db)
@@ -509,7 +513,7 @@ async def classify_client(
         )
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="AI service is temporarily unavailable. Please try again later.",
+            detail=friendly_ai_error(exc),
         )
 
     now = datetime.now(timezone.utc)
@@ -556,7 +560,7 @@ async def get_lead_classification(
     All authenticated users can view the classification (mirrors lead read access).
     """
     lead = await _get_lead_or_404(lead_id, db)
-    _check_lead_read_access(lead, current_user)
+    await _check_lead_read_access(db, lead, current_user)
 
     result = await db.execute(
         select(LeadAIInsight)

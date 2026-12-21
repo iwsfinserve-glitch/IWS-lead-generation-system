@@ -1,17 +1,18 @@
 import { useState, useEffect } from 'react';
-import { Mail, Send, Calendar, Clock, X, ExternalLink } from 'lucide-react';
+import { Mail, Send, Calendar, Clock, ExternalLink } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
-import { getLeads } from '../api/leadsApi';
+import LeadSearchSelect from '../components/common/LeadSearchSelect';
 import { sendEmailToLead, getEmailHistory } from '../api/emailsApi';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 import { getGoogleStatus, getGoogleConnectUrl } from '../api/authApi';
 import Modal from '../components/common/Modal';
+import { formatDate, formatDateTime, formatTime } from '../utils/dates';
 
 export default function EmailLeadsPage() {
   const { user } = useAuth();
-  const [leads, setLeads] = useState([]);
   const [selectedLeadId, setSelectedLeadId] = useState('');
+  const [selectedLead, setSelectedLead] = useState(null);
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [sending, setSending] = useState(false);
@@ -25,10 +26,6 @@ export default function EmailLeadsPage() {
 
   useEffect(() => {
     if (user?.id) {
-      getLeads({ assigned_rep_id: user.id, limit: 1000 })
-        .then(setLeads)
-        .catch(() => toast.error('Failed to load leads'));
-        
       getGoogleStatus()
         .then(setGoogleStatus)
         .catch(() => setGoogleStatus({ google_connected: false }))
@@ -79,7 +76,7 @@ export default function EmailLeadsPage() {
     } catch { toast.error('Failed to start Google auth'); }
   };
 
-  const isFormValid = selectedLeadId && subject.trim() && body.trim();
+  const isFormValid = selectedLeadId && selectedLead?.email && subject.trim() && body.trim();
 
   return (
     <>
@@ -95,20 +92,19 @@ export default function EmailLeadsPage() {
           
           <form onSubmit={handleSend}>
             <div className="form-group">
-              <label className="form-label">Select Lead *</label>
-              <select 
-                className="form-select" 
-                value={selectedLeadId} 
-                onChange={(e) => setSelectedLeadId(e.target.value)}
-                disabled={sending}
-              >
-                <option value="">-- Choose a Lead --</option>
-                {leads.map(lead => (
-                  <option key={lead.id} value={lead.id}>
-                    {lead.name} {lead.email ? `(${lead.email})` : '(No Email)'}
-                  </option>
-                ))}
-              </select>
+              <label className="form-label" htmlFor="email-lead-search">Select Lead *</label>
+              {/* Searches your leads on the server as you type (it used to download up to 1,000 leads). */}
+              <LeadSearchSelect
+                id="email-lead-search"
+                value={selectedLeadId}
+                assignedRepId={user?.id}
+                onChange={(id, lead) => { setSelectedLeadId(id ? String(id) : ''); setSelectedLead(lead); }}
+              />
+              {selectedLead && (
+                <div style={{ fontSize: '0.8rem', marginTop: 6, color: selectedLead.email ? 'var(--text-muted)' : 'var(--danger)' }}>
+                  {selectedLead.email ? `Will be sent to ${selectedLead.email}` : 'This lead has no email address.'}
+                </div>
+              )}
             </div>
             
             <div className="form-group">
@@ -188,10 +184,10 @@ export default function EmailLeadsPage() {
                     <div style={{ fontWeight: 600, marginBottom: 8, fontSize: '1.05rem' }}>{item.subject}</div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 16, fontSize: '0.85rem', color: 'var(--text-muted)' }}>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                        <Calendar size={14} /> {new Date(item.created_at).toLocaleDateString()}
+                        <Calendar size={14} /> {formatDate(item.created_at)}
                       </span>
                       <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                        <Clock size={14} /> {new Date(item.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        <Clock size={14} /> {formatTime(item.created_at)}
                       </span>
                       <span>To: {item.sent_to}</span>
                     </div>
@@ -218,7 +214,7 @@ export default function EmailLeadsPage() {
               </div>
               <div>
                 <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 4 }}>Date & Time</div>
-                <div>{new Date(selectedHistoryItem.created_at).toLocaleString()}</div>
+                <div>{formatDateTime(selectedHistoryItem.created_at)}</div>
               </div>
             </div>
             <div>

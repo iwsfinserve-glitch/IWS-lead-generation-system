@@ -10,6 +10,11 @@ export const getTasks = (params = {}) => {
   return api.get('/tasks/', { params: backendParams }).then((r) => r.data);
 };
 
+// GET /api/v1/tasks/page?status=needsAction|completed|cancelled&skip=X&limit=X
+// One tab of the Tasks page: { items, total, skip, limit, counts: { needsAction, completed, cancelled } }
+export const getTasksPage = (params = {}) =>
+  api.get('/tasks/page', { params }).then((r) => r.data);
+
 export const getTask = (id) =>
   api.get(`/tasks/${id}`).then((r) => r.data);
 

@@ -84,6 +84,8 @@ class Lead(Base):
     source_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("lead_sources.id"), nullable=True,
     )
+    # Free text about the source, e.g. who referred the lead. Required for "Referral" and "Other".
+    source_detail: Mapped[str | None] = mapped_column(String(255), nullable=True)
     assigned_rep_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id"), nullable=True,
     )
@@ -137,7 +139,7 @@ class Lead(Base):
         cascade="all, delete-orphan", lazy="select",
     )
     whatsapp_messages: Mapped[list["WhatsAppMessage"]] = relationship(  # noqa: F821
-        "WhatsAppMessage", back_populates="lead", lazy="noload",
+        "WhatsAppMessage", back_populates="lead", lazy="raise", passive_deletes=True,  # never read in code; the database clears the link on delete (SQLAlchemy 2.1 retires "noload")
     )
 
     def __repr__(self) -> str:

@@ -2,8 +2,8 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Calendar, Edit, Lock, Mail, MapPin, Phone, Trash2, User } from 'lucide-react';
 import Navbar from '../components/layout/Navbar';
-import { StatusBadge, STATUS_DISPLAY, STATUS_COLOR } from '../components/common/StatusBadge';
-import { getLead, getLeadTimeline, addTimelineNote, updateTimelineNote, updateLead, deleteLead, claimLead, getLeadUpdateRequests } from '../api/leadsApi';
+import { StatusBadge, STATUS_DISPLAY } from '../components/common/StatusBadge';
+import { getLead, getLeadTimeline, addTimelineNote, updateTimelineNote, correctTimelineTime, updateLead, deleteLead, claimLead, getLeadUpdateRequests } from '../api/leadsApi';
 import { getLeadAIScore, triggerLeadAIScore, getLeadAIContactTiming, triggerLeadAIContactTiming } from '../api/aiApi';
 
 import { createLeadTransfer, createDirectLeadTransfer, getTransferTargets } from '../api/usersApi';
@@ -11,14 +11,47 @@ import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 import ScheduleAppointmentModal from '../components/modals/ScheduleAppointmentModal';
 import CreateTaskModal from '../components/modals/CreateTaskModal';
+import ClientTasksAppointments from '../components/common/ClientTasksAppointments';
+import ClientCalls from '../components/common/ClientCalls';
+import ClientNotes from '../components/common/ClientNotes';
+import CatchUpCard from '../components/common/CatchUpCard';
+import ClientEmails from '../components/common/ClientEmails';
 import LeadUpdateRequestModal from '../components/modals/LeadUpdateRequestModal';
+import { formatDate, formatTime } from '../utils/dates';
 
 const EVENT_STYLES = {
   status_change:      { border: '#2196F3', bg: 'rgba(33,150,243,0.07)', icon: 'Refresh' },
   note:               { border: '#4CAF50', bg: 'rgba(76,175,80,0.07)',  icon: 'Note' },
   lead_created:       { border: '#9C27B0', bg: 'rgba(156,39,176,0.07)', icon: 'New' },
   appointment_booked: { border: '#FF9800', bg: 'rgba(255,152,0,0.07)',  icon: 'Appt' },
+  client_called:      { border: '#EF4444', bg: 'rgba(239,68,68,0.07)',  icon: 'Call' },
+  task_completed:     { border: '#10B981', bg: 'rgba(16,185,129,0.07)', icon: 'Done' },
 };
+
+// Activity filters on the client page (client profile mock-up). Anything not listed falls under "Other".
+const ACTIVITY_GROUPS = [
+  { key: 'note',     label: 'Notes',          types: ['note', 'client_notes_updated'] },
+  { key: 'call',     label: 'Calls',          types: ['client_called', 'client_call_closed'] },
+  { key: 'meeting',  label: 'Meetings',       types: ['appointment_booked', 'appointment_updated', 'appointment_cancelled'] },
+  { key: 'email',    label: 'Emails',         types: ['email_sent'] },
+  { key: 'whatsapp', label: 'WhatsApp',       types: ['whatsapp_message'] },
+  { key: 'task',     label: 'Tasks',          types: ['task_completed', 'task_cancelled'] },
+  { key: 'status',   label: 'Status changes', types: ['status_change'] },
+];
+// A task done with "what happened" counts as that kind of contact (a call, a meeting…); other task entries are Tasks.
+const OUTCOME_GROUP = { meeting: 'meeting', call: 'call', whatsapp: 'whatsapp', email: 'email', note: 'note' };
+const OUTCOME_LABEL = { meeting: 'Meeting', call: 'Call', whatsapp: 'WhatsApp', email: 'Email', note: 'Note' };
+// Time corrections (mock-up): an entry's real time is `occurred_at` if someone corrected it, else when it was logged.
+const CORRECTABLE = ['note', 'task_completed'];
+const whenOf = (entry) => entry.event_metadata?.occurred_at || entry.created_at;
+const toLocalInput = (iso) => {           // ISO → the "YYYY-MM-DDTHH:mm" a datetime-local box wants, in local time
+  const d = new Date(iso);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
+
+const groupOf = (entry) => (entry.event_type === 'task_completed' && OUTCOME_GROUP[entry.event_metadata?.outcome_type])
+  || ACTIVITY_GROUPS.find((g) => g.types.includes(entry.event_type))?.key || 'other';
 
 const ALL_STATUSES = [
   { api: 'unassigned', label: 'Unassigned' },
@@ -36,6 +69,7 @@ function AIInsightsSection({ leadId, lastInteractionTime }) {
   const [timing, setTiming] = useState(null);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
+  const [aiOff, setAiOff] = useState(false);   // the server has no Gemini key yet
 
   const fetchOrGenerateInsights = async (forceGenerate = false) => {
     try {
@@ -50,7 +84,8 @@ function AIInsightsSection({ leadId, lastInteractionTime }) {
       // If no score exists yet, or forceGenerate is true, trigger generation automatically (sequentially to avoid 429 rate limits)
       if (!s || forceGenerate) {
         setGenerating(true);
-        const genS = await triggerLeadAIScore(leadId).catch(() => null);
+        const notSetUp = (e) => { if (e.response?.data?.code === 'AI_NOT_CONFIGURED') setAiOff(true); return null; };
+        const genS = await triggerLeadAIScore(leadId).catch(notSetUp);
         const genT = await triggerLeadAIContactTiming(leadId).catch(() => null);
         if (genS) s = genS;
         if (genT) t = genT;
@@ -112,7 +147,7 @@ function AIInsightsSection({ leadId, lastInteractionTime }) {
         </div>
       ) : (
         <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem', marginBottom: 12 }}>
-          No AI insights available yet.
+          {aiOff ? "AI insights aren't set up yet. An admin needs to add the Gemini key on the server." : 'No AI insights available yet.'}
         </p>
       )}
 
@@ -145,10 +180,14 @@ export default function LeadDetailsPage() {
   const [timeline, setTimeline]   = useState([]);
   const [loading, setLoading]     = useState(true);
   const [note, setNote]           = useState('');
+  const [tab, setTab]             = useState('activity');   // activity | tasks | appointments
+  const [activityFilter, setActivityFilter] = useState('all');
+  const [counts, setCounts]       = useState({ tasks: 0, appointments: 0 });
   const [addingNote, setAddingNote] = useState(false);
   const [lastInteractionTime, setLastInteractionTime] = useState(null);
 
   const [editingNoteId, setEditingNoteId] = useState(null);
+  const [fixing, setFixing] = useState(null);   // { id, when, reason } while correcting an entry's time
   const [editingNoteText, setEditingNoteText] = useState('');
   const [savingNoteId, setSavingNoteId] = useState(null);
 
@@ -164,10 +203,12 @@ export default function LeadDetailsPage() {
 
   const [showApptModal, setShowApptModal] = useState(false);
   const [showTaskModal, setShowTaskModal] = useState(false);
+  const [listsKey, setListsKey] = useState(0);   // bump to reload the client's tasks and appointments
   const [showUpdateReqModal, setShowUpdateReqModal] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [pendingUpdateReq, setPendingUpdateReq] = useState(null);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
     Promise.all([getLead(id), getLeadTimeline(id)])
@@ -178,7 +219,11 @@ export default function LeadDetailsPage() {
         setNewLastContact(l.last_contact || '');
         setNewDob(l.dob || '');
       })
-      .catch(() => toast.error('Failed to load lead'))
+      .catch((err) => {
+        // 403: the lead belongs to someone outside your team; 404: it no longer exists.
+        const detail = err.response?.data?.detail;
+        setLoadError(typeof detail === 'string' ? detail : 'Failed to load lead');
+      })
       .finally(() => setLoading(false));
 
     getTransferTargets().then(setReps).catch(() => {});
@@ -192,6 +237,21 @@ export default function LeadDetailsPage() {
       .catch(() => {});
   }, [id]);
 
+  const shownTimeline = (activityFilter === 'all' ? timeline : timeline.filter((e) => groupOf(e) === activityFilter))
+    .slice().sort((a, b) => new Date(whenOf(b)) - new Date(whenOf(a)));   // by when it happened
+
+  const saveTimeFix = async () => {
+    if (!fixing.when) { toast.error('Pick the date and time it happened'); return; }
+    if (fixing.reason.trim().length < 5) { toast.error('Please give a reason (at least 5 characters)'); return; }
+    try {
+      const updated = await correctTimelineTime(id, fixing.id, { occurred_at: new Date(fixing.when).toISOString(), reason: fixing.reason.trim() });
+      setTimeline((t) => t.map((e) => (e.id === updated.id ? updated : e)));
+      setFixing(null); toast.success('Time corrected');
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      toast.error(typeof detail === 'string' ? detail : 'Could not correct the time');
+    }
+  };
   const canUpdate = user && (isManagerOrAdmin || String(lead?.assigned_rep_id) === String(user.id));
 
   const handleSave = async () => {
@@ -242,7 +302,7 @@ export default function LeadDetailsPage() {
       setLastInteractionTime(Date.now());
       const t = await getLeadTimeline(id);
       setTimeline(t);
-    } catch (err) {
+    } catch {
       toast.error('Failed to update note');
     } finally {
       setSavingNoteId(null);
@@ -308,9 +368,20 @@ export default function LeadDetailsPage() {
     </>
   );
 
-  if (!lead) return null;
+  if (!lead) return (
+    <>
+      <Navbar title="Lead Details" />
+      <div className="page-container">
+        <div className="empty-state">
+          <div className="empty-state-title">{loadError || 'Lead not found'}</div>
+          <button className="btn btn-ghost btn-sm" onClick={() => navigate('/leads')} id="lead-load-error-back">
+            Back to Lead Database
+          </button>
+        </div>
+      </div>
+    </>
+  );
 
-  const statusColor = STATUS_COLOR[lead.status] || '#64748b';
   // For managers/admins the targets already exclude self (backend handles it);
   // for sales reps we also filter self out client-side for safety.
   const otherReps = reps.filter((r) => r.id !== user?.id);
@@ -326,6 +397,20 @@ export default function LeadDetailsPage() {
         return `Lead created from ${meta.source || 'unknown'}${meta.referred_by ? ` (Referred by ${meta.referred_by})` : ''}`;
       case 'appointment_booked':
         return `Appointment: ${meta.title || ''}${meta.mode ? ` · ${meta.mode.replace('_',' ')}` : ''}`;
+      case 'client_called':
+        return `Client called${meta.note ? ` — ${meta.note}` : ''} (logged by ${meta.logged_by || 'someone'})`;
+      case 'client_call_closed':
+        return `Closed without a meeting by ${meta.closed_by || 'someone'}: ${meta.reason || ''}`;
+      case 'task_completed':
+        return meta.outcome
+          ? `${OUTCOME_LABEL[meta.outcome_type] || 'Note'}: ${meta.outcome} (completed with the task "${meta.title}")`
+          : `Task done: ${meta.title}`;
+      case 'task_cancelled':
+        return `Task cancelled: ${meta.title}${meta.reason ? ` — reason: ${meta.reason}` : ''}`;
+      case 'client_notes_updated':
+        return `Client notes updated: ${(meta.changed || []).join(', ')}`;
+      case 'lead_transferred':
+        return `Moved to ${meta.assigned_to || 'another RM'}${meta.reason ? ` — ${meta.reason}` : ''}`;
       default:
         return entry.event_type.replace(/_/g, ' ');
     }
@@ -353,11 +438,11 @@ export default function LeadDetailsPage() {
             {[
               { icon: Mail, label: 'Email', value: lead.email },
               { icon: Phone, label: 'Phone', value: lead.phone_number },
-              { icon: User, label: 'Source', value: lead.source_name },
+              { icon: User, label: 'Source', value: lead.source_detail ? `${lead.source_name} (${lead.source_detail})` : lead.source_name },
               { icon: User, label: 'Assigned Rep', value: lead.assigned_rep_name || 'Unassigned' },
-              { icon: Calendar, label: 'Last Contact', value: lead.last_contact || 'N/A' },
+              { icon: Calendar, label: 'Last Contact', value: lead.last_contact ? formatDate(lead.last_contact) : 'N/A' },
               { icon: MapPin, label: 'Address', value: lead.address || 'N/A' },
-              { icon: Calendar, label: 'Date of Birth', value: lead.dob || 'N/A' },
+              { icon: Calendar, label: 'Date of Birth', value: lead.dob ? formatDate(lead.dob) : 'N/A' },
               { icon: User, label: 'Age', value: lead.age !== null ? `${lead.age} years` : 'N/A' },
             ].map(({ icon: Icon, label, value }) => (
               <div key={label}>
@@ -414,6 +499,10 @@ export default function LeadDetailsPage() {
             )}
           </div>
         )}
+
+        {/* Lasting client notes: the RM edits, the manager reads (IWS meeting, 10 Dec 2026) */}
+        <CatchUpCard leadId={id} />
+        <ClientNotes leadId={id} onChange={() => getLeadTimeline(id).then(setTimeline).catch(() => {})} />
 
         {/* Two-column layout */}
         <div className="detail-grid">
@@ -502,9 +591,32 @@ export default function LeadDetailsPage() {
               </div>
             )}
 
-            {/* Timeline */}
-            <div className="glass-card" style={{ padding: 20 }}>
-              <h3 style={{ marginBottom: 16, fontSize: '1rem' }}>Interaction History</h3>
+            {/* Calls from this client: flagged if not met within 2 days (IWS meeting, 10 Dec 2026) */}
+            <ClientCalls leadId={id} refreshKey={listsKey} />
+
+            {/* Emails with this client from Gmail (shown once the admin switches it on) */}
+            <ClientEmails leadId={id} />
+
+            {/* Activity, tasks and appointments in one card with tabs (client profile mock-up) */}
+            <div className="glass-card" style={{ padding: 20 }} id="client-tabs">
+              <div role="tablist" aria-label="Client sections" style={{ display: 'flex', gap: 4, flexWrap: 'wrap', borderBottom: '1px solid var(--border)', marginBottom: 16 }}>
+                {[['activity', 'Activity'], ['tasks', `Tasks (${counts.tasks})`], ['appointments', `Appointments (${counts.appointments})`]].map(([key, label]) => (
+                  <button key={key} type="button" role="tab" aria-selected={tab === key} id={`client-tab-${key}`}
+                    onClick={() => setTab(key)}
+                    style={{ minHeight: 40, padding: '0 14px', border: 0, background: 'transparent', cursor: 'pointer', fontWeight: 700, fontSize: '0.9rem', marginBottom: -1,
+                      borderBottom: `3px solid ${tab === key ? 'var(--primary)' : 'transparent'}`, color: tab === key ? 'var(--text-primary)' : 'var(--text-muted)' }}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Kept mounted (hidden) on the Activity tab so the tab counts stay filled in */}
+              <div hidden={tab === 'activity'}>
+                <ClientTasksAppointments leadId={id} refreshKey={listsKey} only={tab === 'appointments' ? 'appointments' : 'tasks'} onCounts={setCounts}
+                  onTaskDone={() => getLeadTimeline(id).then(setTimeline).catch(() => {})} />
+              </div>
+
+              {tab === 'activity' && (<>
 
               {canUpdate && (
                 <div style={{ marginBottom: 20 }}>
@@ -521,11 +633,28 @@ export default function LeadDetailsPage() {
                 </div>
               )}
 
-              {timeline.length === 0 ? (
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>No timeline entries yet.</p>
+              {timeline.length > 0 && (
+                <div role="group" aria-label="Filter activity" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
+                  {[{ key: 'all', label: 'All' }, ...ACTIVITY_GROUPS, { key: 'other', label: 'Other' }].map((g) => {
+                    const n = g.key === 'all' ? timeline.length : timeline.filter((e) => groupOf(e) === g.key).length;
+                    if (n === 0 && g.key !== activityFilter) return null;
+                    const on = activityFilter === g.key;
+                    return (
+                      <button key={g.key} type="button" aria-pressed={on} onClick={() => setActivityFilter(g.key)} id={`activity-filter-${g.key}`}
+                        style={{ minHeight: 32, padding: '0 12px', borderRadius: 999, cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600,
+                          border: `1px solid ${on ? 'var(--primary)' : 'var(--border)'}`, background: on ? 'var(--primary)' : 'transparent', color: on ? '#fff' : 'var(--text-primary)' }}>
+                        {g.label} ({n})
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {shownTimeline.length === 0 ? (
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>{timeline.length === 0 ? 'No timeline entries yet.' : 'Nothing of this kind yet.'}</p>
               ) : (
                 <div className="timeline">
-                  {timeline.map((entry) => {
+                  {shownTimeline.map((entry) => {
                     const style = EVENT_STYLES[entry.event_type] || { border: '#999', bg: 'rgba(100,116,139,0.07)', icon: '•' };
                     const isNote = entry.event_type === 'note';
                     const canEdit = isNote && canUpdate && (entry.user_id === user?.id || isManagerOrAdmin);
@@ -536,7 +665,7 @@ export default function LeadDetailsPage() {
                           <span className="timeline-event-type" style={{ color: style.border }}>
                             {style.icon} {entry.event_type.replace(/_/g,' ')}
                           </span>
-                          <span className="timeline-ts">{entry.created_at?.slice(0,16).replace('T',' ')}</span>
+                          <span className="timeline-ts">{formatDate(whenOf(entry))}, {formatTime(whenOf(entry))}</span>
                         </div>
                         
                         {editingNoteId === entry.id ? (
@@ -574,6 +703,14 @@ export default function LeadDetailsPage() {
                                 {entry.user_name ? `by ${entry.user_name}` : (entry.event_metadata?.added_by || entry.event_metadata?.created_by ? `by ${entry.event_metadata.added_by || entry.event_metadata.created_by}` : '')}
                                 {entry.event_metadata?.edited_at && ' (edited)'}
                               </div>
+                              <span style={{ display: 'flex', gap: 4 }}>
+                              {CORRECTABLE.includes(entry.event_type) && (entry.user_id === user?.id || isManagerOrAdmin) && fixing?.id !== entry.id && (
+                                <button className="btn btn-ghost btn-sm" style={{ padding: '2px 6px', height: 'auto', fontSize: '0.75rem' }}
+                                  id={`timeline-fix-${entry.id}`}
+                                  onClick={() => setFixing({ id: entry.id, when: toLocalInput(whenOf(entry)), reason: '' })}>
+                                  Correct time
+                                </button>
+                              )}
                               {canEdit && (
                                 <button 
                                   className="btn btn-ghost btn-sm" 
@@ -586,7 +723,31 @@ export default function LeadDetailsPage() {
                                   <Edit size={12} style={{ marginRight: 4 }} /> Edit
                                 </button>
                               )}
+                              </span>
                             </div>
+                            {(entry.event_metadata?.time_corrections || []).map((c) => (
+                              <div key={c.at} style={{ fontSize: '0.75rem', color: 'var(--warning)', marginTop: 2 }}>
+                                Time corrected by {c.by} · was {formatDate(c.was)}, {formatTime(c.was)} · reason: {c.reason}
+                              </div>
+                            ))}
+                            {fixing?.id === entry.id && (
+                              <div role="group" aria-label="Correct the time" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8, marginTop: 8, alignItems: 'end' }}>
+                                <div className="form-group" style={{ margin: 0 }}>
+                                  <label className="form-label" htmlFor="timeline-fix-when">When it really happened</label>
+                                  <input type="datetime-local" className="form-input" id="timeline-fix-when" value={fixing.when}
+                                    max={toLocalInput(new Date().toISOString())} onChange={(e) => setFixing({ ...fixing, when: e.target.value })} />
+                                </div>
+                                <div className="form-group" style={{ margin: 0 }}>
+                                  <label className="form-label" htmlFor="timeline-fix-reason">Reason</label>
+                                  <input className="form-input" id="timeline-fix-reason" maxLength={300} placeholder="e.g. Logged the next morning"
+                                    value={fixing.reason} onChange={(e) => setFixing({ ...fixing, reason: e.target.value })} />
+                                </div>
+                                <div style={{ display: 'flex', gap: 6 }}>
+                                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setFixing(null)}>Cancel</button>
+                                  <button type="button" className="btn btn-primary btn-sm" onClick={saveTimeFix} id="timeline-fix-save">Save time</button>
+                                </div>
+                              </div>
+                            )}
                           </>
                         )}
                       </div>
@@ -594,6 +755,7 @@ export default function LeadDetailsPage() {
                   })}
                 </div>
               )}
+              </>)}
             </div>
           </div>
 
@@ -604,8 +766,8 @@ export default function LeadDetailsPage() {
         </div>
       </div>
 
-      {showApptModal && <ScheduleAppointmentModal leadId={id} onClose={() => setShowApptModal(false)} onCreated={() => { setShowApptModal(false); toast.success('Appointment booked!'); }} />}
-      {showTaskModal && <CreateTaskModal leadId={id} onClose={() => setShowTaskModal(false)} onCreated={() => { setShowTaskModal(false); toast.success('Task added!'); }} />}
+      {showApptModal && <ScheduleAppointmentModal leadId={id} onClose={() => setShowApptModal(false)} onCreated={() => { setShowApptModal(false); setListsKey((k) => k + 1); toast.success('Appointment booked!'); }} />}
+      {showTaskModal && <CreateTaskModal leadId={id} onClose={() => setShowTaskModal(false)} onCreated={() => { setShowTaskModal(false); setListsKey((k) => k + 1); toast.success('Task added!'); }} />}
       {showUpdateReqModal && (
         <LeadUpdateRequestModal
           lead={lead}

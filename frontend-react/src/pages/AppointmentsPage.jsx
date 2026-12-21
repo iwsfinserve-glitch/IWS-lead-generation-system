@@ -7,6 +7,7 @@ import { getAppointments, updateAppointment } from '../api/appointmentsApi';
 import { getGoogleStatus, getGoogleConnectUrl, googleDisconnect, googleSync } from '../api/authApi';
 import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
+import { formatDate, formatTime } from '../utils/dates';
 
 const PAGE_SIZE = 10;
 
@@ -110,7 +111,7 @@ function ApptCard({ appt, onMarkComplete }) {
           <span style={{ padding: '2px 8px', borderRadius: 12, fontSize: '0.7rem', fontWeight: 700, background: m.bg, color: m.color }}>{m.label}</span>
         </div>
         <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-          <span style={{display:'flex', gap:4, alignItems:'center'}}><Calendar size={14}/> {start.toLocaleDateString()} {start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} – {end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+          <span style={{display:'flex', gap:4, alignItems:'center'}}><Calendar size={14}/> {formatDate(start)}, {formatTime(start)} – {formatTime(end)}</span>
           {appt.lead_name && <span style={{display:'flex', gap:4, alignItems:'center'}}><User size={14}/> {appt.lead_name}</span>}
           {appt.location && <span style={{display:'flex', gap:4, alignItems:'center'}}><MapPin size={14}/> {appt.location}</span>}
         </div>
@@ -132,7 +133,7 @@ function DayDetailPanel({ date, appts, onClose }) {
       onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div style={{ background: 'var(--bg-card-solid)', border: '1px solid var(--border)', borderRadius: 16, padding: 28, width: '100%', maxWidth: 480, maxHeight: '80vh', overflowY: 'auto' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-          <h3 style={{ margin: 0 }}>{new Date(date + 'T00:00').toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</h3>
+          <h3 style={{ margin: 0 }}>{new Date(date + 'T00:00').toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</h3>
           <button className="btn btn-ghost btn-icon" onClick={onClose} id="day-detail-close"><X size={14} /></button>
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -140,7 +141,7 @@ function DayDetailPanel({ date, appts, onClose }) {
             <div key={a.id} style={{ padding: '10px 14px', background: 'rgba(255,255,255,0.04)', borderRadius: 8, borderLeft: '3px solid var(--primary)' }}>
               <div style={{ fontWeight: 700, marginBottom: 4 }}>{a.title}</div>
               <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                {new Date(a.start_time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {a.lead_name} · {a.mode?.replace('_',' ')}
+                {formatTime(a.start_time)} · {a.lead_name} · {a.mode?.replace('_',' ')}
               </div>
             </div>
           ))}
@@ -205,7 +206,7 @@ export default function AppointmentsPage() {
     try {
       const url = await getGoogleConnectUrl();
       window.location.href = url;
-    } catch { toast.error('Failed to start Google auth'); }
+    } catch (err) { toast.error(err.response?.data?.detail || 'Failed to start Google auth'); }
   };
 
   const handleGoogleSync = async () => {
@@ -263,6 +264,10 @@ export default function AppointmentsPage() {
                   <Unlink size={14} />
                 </button>
               </div>
+            ) : googleStatus.google_configured === false ? (
+              <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)', maxWidth: 260 }} id="google-not-configured">
+                Google Calendar isn't set up yet. An admin needs to add IWS's Google keys.
+              </span>
             ) : (
               <button className="btn btn-secondary btn-sm" onClick={handleGoogleConnect} id="google-connect-btn">
                 <ExternalLink size={14} /> Connect Google Calendar

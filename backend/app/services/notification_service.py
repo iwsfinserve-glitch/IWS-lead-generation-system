@@ -65,7 +65,7 @@ async def notify_managers(
     from app.db.base import User
 
     result = await db.execute(
-        select(User).where(User.role.in_([UserRole.manager, UserRole.admin]))
+        select(User).where(User.role.in_([UserRole.manager, UserRole.admin, UserRole.back_office]))
     )
     managers = result.scalars().all()
 

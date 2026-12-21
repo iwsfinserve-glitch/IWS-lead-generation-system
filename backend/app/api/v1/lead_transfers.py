@@ -18,6 +18,7 @@ from app.schemas.lead_transfer import (
     LeadTransferRequestUpdate,
 )
 from app.api.dependencies import get_current_user
+from app.api.lead_access import ensure_can_view_lead
 from app.services.notification_service import create_notification, notify_managers
 
 
@@ -43,10 +44,10 @@ async def direct_lead_transfer(
     logs a timeline entry, and sends notifications to both the previous rep
     and the new rep.
     """
-    if not current_user.is_manager_or_above:
+    if not (current_user.is_manager_or_above or current_user.is_back_office):
         raise HTTPException(
             status_code=403,
-            detail="Only managers or admins can directly transfer leads",
+            detail="Only managers, Back Office or admins can directly transfer leads",
         )
 
     # Fetch the lead
@@ -54,6 +55,7 @@ async def direct_lead_transfer(
     lead = lead_result.scalar_one_or_none()
     if not lead:
         raise HTTPException(status_code=404, detail="Lead not found")
+    await ensure_can_view_lead(db, lead, current_user)
 
     # Cannot transfer to the same rep
     if lead.assigned_rep_id == payload.to_user_id:
@@ -231,10 +233,10 @@ async def update_lead_transfer_request(
     current_user: User = Depends(get_current_user),
 ):
     """Approve or reject a lead transfer request. Manager/admin only."""
-    if not current_user.is_manager_or_above:
+    if not (current_user.is_manager_or_above or current_user.is_back_office):
         raise HTTPException(
             status_code=403,
-            detail="Only managers or admins can approve/reject transfer requests",
+            detail="Only managers, Back Office or admins can approve/reject transfer requests",
         )
 
     result = await db.execute(

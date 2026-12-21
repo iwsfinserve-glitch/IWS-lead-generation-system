@@ -12,8 +12,13 @@ export default function CreateLeadModal({ onClose, onCreated }) {
   const [reps, setReps]       = useState([]);
   const [form, setForm] = useState({
     name: '', email: '', phone_number: '', profession: '',
-    address: '', dob: '', source_id: '', assigned_rep_id: '', note: '',
+    address: '', dob: '', source_id: '', source_detail: '', assigned_rep_id: '', note: '',
   });
+
+  // Sources that need a few words about where the lead came from (matches the server rule).
+  const chosenSource = sources.find((s) => String(s.id) === String(form.source_id));
+  const detailKind = chosenSource ? chosenSource.name.trim().toLowerCase() : '';
+  const needsDetail = detailKind === 'referral' || detailKind === 'other';
 
   const [saving, setSaving] = useState(false);
 
@@ -32,9 +37,14 @@ export default function CreateLeadModal({ onClose, onCreated }) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) { toast.error('Please enter a valid email address'); return; }
     if (!/^\+?[0-9\s\-()]{7,20}$/.test(form.phone_number.trim())) { toast.error('Please enter a valid phone number'); return; }
     if (!form.profession.trim()) { toast.error('Profession is required'); return; }
+    if (needsDetail && !form.source_detail.trim()) {
+      toast.error(detailKind === 'referral' ? 'Please say who referred this lead' : 'Please say where this lead came from');
+      return;
+    }
     setSaving(true);
     try {
       const payload = { ...form };
+      if (!needsDetail && !payload.source_detail.trim()) delete payload.source_detail;
       if (payload.source_id) payload.source_id = parseInt(payload.source_id);
       if (payload.assigned_rep_id) payload.assigned_rep_id = parseInt(payload.assigned_rep_id);
       Object.keys(payload).forEach((k) => { if (payload[k] === '') delete payload[k]; });
@@ -80,6 +90,16 @@ export default function CreateLeadModal({ onClose, onCreated }) {
               {sources.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </div>
+          {(needsDetail || form.source_detail) && (
+            <div className="form-group">
+              <label className="form-label" htmlFor="create-lead-source-detail">
+                {detailKind === 'referral' ? 'Referred by *' : needsDetail ? 'Where did this lead come from? *' : 'Source details'}
+              </label>
+              <input className="form-input" maxLength={255} value={form.source_detail}
+                placeholder={detailKind === 'referral' ? 'e.g. an existing client, a CA, a colleague' : 'e.g. seminar, newspaper, event'}
+                onChange={(e) => set('source_detail', e.target.value)} id="create-lead-source-detail" />
+            </div>
+          )}
           {isManagerOrAdmin && (
             <div className="form-group">
               <label className="form-label">Assign To</label>

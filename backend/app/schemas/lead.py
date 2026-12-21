@@ -40,6 +40,7 @@ class LeadCreate(BaseModel):
     address: str | None = None
     dob: date | None = None
     source_id: int | None = None
+    source_detail: str | None = Field(None, max_length=255)
     assigned_rep_id: int | None = None
     note: str | None = None
 
@@ -74,6 +75,7 @@ class LeadRead(BaseModel):
     assigned_rep_id: int | None
     created_at: datetime
     source_name: str | None = None
+    source_detail: str | None = None
     source_priority: str | None = None
     assigned_rep_name: str | None = None
 
@@ -105,6 +107,7 @@ class LeadRead(BaseModel):
             assigned_rep_id=lead.assigned_rep_id,
             created_at=lead.created_at,
             source_name=lead.source.name if lead.source else None,
+            source_detail=getattr(lead, "source_detail", None),
             source_priority=lead.source.priority if lead.source else "medium",
             assigned_rep_name=lead.assigned_rep.name if lead.assigned_rep else None,
             # AI cache columns — safe getattr in case migration hasn't run yet
@@ -117,6 +120,14 @@ class LeadRead(BaseModel):
         )
 
 
+class LeadPage(BaseModel):
+    """One page of leads and how many match in total (GET /leads/page)."""
+    items: list[LeadRead]
+    total: int
+    skip: int
+    limit: int
+
+
 class LeadUpdate(BaseModel):
     name: str | None = Field(None, min_length=1, max_length=255)
     profession: str | None = None
@@ -127,6 +138,7 @@ class LeadUpdate(BaseModel):
     status: LeadStatus | None = None
     last_contact: date | None = None
     source_id: int | None = None
+    source_detail: str | None = Field(None, max_length=255)
     assigned_rep_id: int | None = None
 
 

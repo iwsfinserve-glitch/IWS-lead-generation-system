@@ -3,9 +3,11 @@ import { useAuth } from '../context/AuthContext';
 import Navbar from '../components/layout/Navbar';
 import MetricCard from '../components/common/MetricCard';
 import LeadCard from '../components/cards/LeadCard';
-import { getLeads, getLeadsSummary, getSources } from '../api/leadsApi';
+import { getLeadsSummary, getSources } from '../api/leadsApi';
+import useLeadPreview from '../hooks/useLeadPreview';
+import TeamWeekOverview from '../components/team/TeamWeekOverview';
 import { getAppointments } from '../api/appointmentsApi';
-import { getTasks } from '../api/tasksApi';
+import { getTasksPage } from '../api/tasksApi';
 import { getUsers } from '../api/usersApi';
 import { Users, Target, CheckSquare, TrendingUp, Plus, ChevronRight, Search, X } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -13,13 +15,12 @@ import toast from 'react-hot-toast';
 import CreateLeadModal from '../components/modals/CreateLeadModal';
 import ManageUserModal from '../components/modals/ManageUserModal';
 import { RoleBadge } from '../components/common/StatusBadge';
+import { formatDate, formatDateTime } from '../utils/dates';
 
 // ── Sales Rep Dashboard ─────────────────────────────────────────────
 function SalesRepDashboard() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [leads, setLeads]           = useState([]);
-  const [allLeads, setAllLeads]     = useState([]);
   const [summary, setSummary]       = useState({});
   const [sources, setSources]       = useState([]);
   const [reps, setReps]             = useState([]);
@@ -49,15 +50,12 @@ function SalesRepDashboard() {
 
   useEffect(() => {
     Promise.all([
-      getLeads({ assigned_rep_id: user.id, limit: 500 }),
       getLeadsSummary({ assigned_rep_id: user.id }).catch(() => ({})),
       getAppointments(),
-      getTasks({ limit: 100 }),
+      getTasksPage({ status: 'needsAction', limit: 5 }).then((p) => p.items),
       getSources().catch(() => []),
       getUsers().catch(() => []),
-    ]).then(([l, s, a, t, src, usersRes]) => {
-      setAllLeads(l);
-      setLeads(l.slice(0, 10));
+    ]).then(([s, a, t, src, usersRes]) => {
       setSummary(s);
       setAppts(a);
       setTasks(t);
@@ -77,31 +75,13 @@ function SalesRepDashboard() {
     { value: 'converted_to_investor', label: 'Converted' },
     { value: 'existing_investor', label: 'Existing Investor' },
   ];
-  const filteredLeads = allLeads.filter((l) => {
-    if (leadSearch.trim()) {
-      const t = leadSearch.toLowerCase();
-      if (!(
-        l.name.toLowerCase().includes(t) ||
-        (l.profession || '').toLowerCase().includes(t) ||
-        (l.source_name || '').toLowerCase().includes(t)
-      )) return false;
-    }
-    if (leadStatus && l.status !== leadStatus) return false;
-    if (leadSource && String(l.source_id) !== leadSource) return false;
-    if (leadRep) {
-      if (leadRep === 'unassigned') {
-        if (l.assigned_rep_id) return false;
-      } else if (String(l.assigned_rep_id) !== leadRep) {
-        return false;
-      }
-    }
-    return true;
-  });
+  // Filtered in the database; only the 10 leads shown are downloaded.
+  const leadPreview = useLeadPreview(user.id, { search: leadSearch, status: leadStatus, source: leadSource, rep: leadRep });
   const hasLeadFilters = leadSearch.trim() || leadStatus || leadSource || leadRep;
 
   const now = new Date().toISOString();
   const upcoming = appointments.filter((a) => a.start_time >= now).sort((a, b) => a.start_time.localeCompare(b.start_time)).slice(0, 5);
-  const pending  = tasks.filter((t) => t.status === 'needsAction').slice(0, 5);
+  const pending  = tasks; // the server sends only the next 5 pending tasks
   const totalLeads = summary.total || 0;
   const potential  = summary.potential || 0;
   const nonPotential = summary.non_potential || 0;
@@ -133,7 +113,7 @@ function SalesRepDashboard() {
             <div key={a.id} style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
               <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{a.title}</div>
               <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                {new Date(a.start_time).toLocaleString()} · {a.lead_name}
+                {formatDateTime(a.start_time)} · {a.lead_name}
               </div>
             </div>
           ))}
@@ -151,9 +131,16 @@ function SalesRepDashboard() {
             <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>No pending tasks. Great work!</p>
           ) : pending.map((t) => (
             <div key={t.id} style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
-              <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{t.title}</div>
+              <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>
+                {t.title}
+                {t.priority && t.priority !== 'medium' && (
+                  <span className={`badge badge-priority-${t.priority}`} style={{ marginLeft: 6, fontSize: '0.65rem' }}>
+                    {t.priority === 'high' ? 'High' : 'Low'}
+                  </span>
+                )}
+              </div>
               <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                Due: {t.end_time ? new Date(t.end_time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : (t.due || 'No due date')} {t.lead_name ? `· ${t.lead_name}` : ''}
+                Due: {t.end_time ? formatDateTime(t.end_time) : (t.due ? formatDate(t.due) : 'No due date')} {t.lead_name ? `· ${t.lead_name}` : ''}
               </div>
             </div>
           ))}
@@ -212,18 +199,18 @@ function SalesRepDashboard() {
           {reps.map((r) => <option key={r.id} value={String(r.id)}>{r.name}</option>)}
         </select>
         {hasLeadFilters && (
-          <button className="btn btn-ghost btn-sm" onClick={() => { setLeadSearch(''); setLeadStatus(''); setLeadSource(''); setLeadRep(''); }} id="dashboard-lead-clear">
+          <button className="btn btn-ghost btn-sm" onClick={() => updateParams({ search: '', status: '', source: '', rep: '' })} id="dashboard-lead-clear">
             <X size={13} /> Clear
           </button>
         )}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {filteredLeads.slice(0, 10).map((l) => <LeadCard key={l.id} lead={l} />)}
-        {filteredLeads.length === 0 && <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>{hasLeadFilters ? 'No leads match your filters.' : 'No leads assigned to you yet.'}</p>}
+        {leadPreview.items.map((l) => <LeadCard key={l.id} lead={l} />)}
+        {!leadPreview.loading && leadPreview.items.length === 0 && <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>{hasLeadFilters ? 'No leads match your filters.' : 'No leads assigned to you yet.'}</p>}
       </div>
-      {(hasLeadFilters ? filteredLeads.length : totalLeads) > 10 && (
+      {leadPreview.total > 10 && (
         <button className="btn btn-ghost btn-full" style={{ marginTop: 12 }} onClick={() => navigate('/leads')} id="dashboard-view-all-leads-btn">
-          View all {hasLeadFilters ? filteredLeads.length : totalLeads} leads
+          View all {leadPreview.total} leads
         </button>
       )}
 
@@ -236,8 +223,6 @@ function SalesRepDashboard() {
 function ManagerDashboard() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [leads, setLeads]           = useState([]);
-  const [allLeads, setAllLeads]     = useState([]);
   const [summary, setSummary]       = useState({});
   const [sources, setSources]       = useState([]);
   const [reps, setReps]             = useState([]);
@@ -279,15 +264,12 @@ function ManagerDashboard() {
 
   useEffect(() => {
     Promise.all([
-      getLeads({ assigned_rep_id: user.id, limit: 500 }),
       getLeadsSummary({ assigned_rep_id: user.id }).catch(() => ({})),
       getAppointments(),
-      getTasks({ limit: 100 }),
+      getTasksPage({ status: 'needsAction', limit: 5 }).then((p) => p.items),
       getUsers().then((u) => { setReps(u.filter(x => x.role === 'manager' || x.role === 'sales_rep')); return u.filter((x) => x.manager_id === user.id).length; }),
       getSources().catch(() => []),
-    ]).then(([l, s, a, t, ts, src]) => {
-      setAllLeads(l);
-      setLeads(l.slice(0, 10));
+    ]).then(([s, a, t, ts, src]) => {
       setSummary(s);
       setAppts(a);
       setTasks(t);
@@ -306,31 +288,13 @@ function ManagerDashboard() {
     { value: 'converted_to_investor', label: 'Converted' },
     { value: 'existing_investor', label: 'Existing Investor' },
   ];
-  const filteredLeads = allLeads.filter((l) => {
-    if (leadSearch.trim()) {
-      const t = leadSearch.toLowerCase();
-      if (!(
-        l.name.toLowerCase().includes(t) ||
-        (l.profession || '').toLowerCase().includes(t) ||
-        (l.source_name || '').toLowerCase().includes(t)
-      )) return false;
-    }
-    if (leadStatus && l.status !== leadStatus) return false;
-    if (leadSource && String(l.source_id) !== leadSource) return false;
-    if (leadRep) {
-      if (leadRep === 'unassigned') {
-        if (l.assigned_rep_id) return false;
-      } else if (String(l.assigned_rep_id) !== leadRep) {
-        return false;
-      }
-    }
-    return true;
-  });
+  // Filtered in the database; only the 10 leads shown are downloaded.
+  const leadPreview = useLeadPreview(user.id, { search: leadSearch, status: leadStatus, source: leadSource, rep: leadRep });
   const hasLeadFilters = leadSearch.trim() || leadStatus || leadSource || leadRep;
 
   const now = new Date().toISOString();
   const upcoming  = appointments.filter((a) => a.start_time >= now).sort((a, b) => a.start_time.localeCompare(b.start_time)).slice(0, 5);
-  const pending   = tasks.filter((t) => t.status === 'needsAction').slice(0, 5);
+  const pending   = tasks; // the server sends only the next 5 pending tasks
   const totalLeads = summary.total || 0;
   const potential = summary.potential || 0;
   const nonPotential = summary.non_potential || 0;
@@ -340,6 +304,10 @@ function ManagerDashboard() {
 
   return (
     <>
+      {/* The manager's first view (IWS meeting, 10 Dec 2026): is everyone's week full, is anything overdue,
+          is any client being neglected? Click a person for their calendar and clients. */}
+      <TeamWeekOverview compact />
+
       <div className="metrics-grid">
         <MetricCard label="My Clients"   value={totalLeads}  icon={Target} />
         <MetricCard label="Potential"  value={potential}     icon={TrendingUp} color="var(--accent)" />
@@ -347,30 +315,6 @@ function ManagerDashboard() {
         <MetricCard label="Converted"  value={converted}     icon={CheckSquare} color="var(--success)" />
         <MetricCard label="My Team"    value={teamSize}      icon={Users} color="var(--primary-light)"
           onClick={() => navigate('/my-team')} style={{ cursor: 'pointer' }} />
-      </div>
-
-      {/* Quick link to My Team */}
-      <div
-        className="glass-card"
-        style={{
-          padding: '14px 20px', marginBottom: 24, display: 'flex', alignItems: 'center',
-          justifyContent: 'space-between', cursor: 'pointer',
-          background: 'linear-gradient(135deg, rgba(99,102,241,0.08), rgba(139,92,246,0.08))',
-          border: '1px solid rgba(99,102,241,0.2)',
-        }}
-        onClick={() => navigate('/my-team')}
-        id="dashboard-my-team-link"
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-          <Users size={18} color="var(--primary)" />
-          <div>
-            <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>My Sales Team</div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-              View your {teamSize} direct report{teamSize !== 1 ? 's' : ''}, their leads and performance
-            </div>
-          </div>
-        </div>
-        <ChevronRight size={16} color="var(--text-muted)" />
       </div>
 
       <div className="dashboard-grid">
@@ -388,7 +332,7 @@ function ManagerDashboard() {
             <div key={a.id} style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
               <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{a.title}</div>
               <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                {new Date(a.start_time).toLocaleString()} · {a.lead_name}
+                {formatDateTime(a.start_time)} · {a.lead_name}
               </div>
             </div>
           ))}
@@ -406,9 +350,16 @@ function ManagerDashboard() {
             <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>No pending tasks. Great work!</p>
           ) : pending.map((t) => (
             <div key={t.id} style={{ padding: '10px 0', borderBottom: '1px solid var(--border)' }}>
-              <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>{t.title}</div>
+              <div style={{ fontWeight: 600, fontSize: '0.875rem' }}>
+                {t.title}
+                {t.priority && t.priority !== 'medium' && (
+                  <span className={`badge badge-priority-${t.priority}`} style={{ marginLeft: 6, fontSize: '0.65rem' }}>
+                    {t.priority === 'high' ? 'High' : 'Low'}
+                  </span>
+                )}
+              </div>
               <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                Due: {t.end_time ? new Date(t.end_time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : (t.due || 'No due date')} {t.lead_name ? `· ${t.lead_name}` : ''}
+                Due: {t.end_time ? formatDateTime(t.end_time) : (t.due ? formatDate(t.due) : 'No due date')} {t.lead_name ? `· ${t.lead_name}` : ''}
               </div>
             </div>
           ))}
@@ -467,18 +418,18 @@ function ManagerDashboard() {
           {reps.map((r) => <option key={r.id} value={String(r.id)}>{r.name}</option>)}
         </select>
         {hasLeadFilters && (
-          <button className="btn btn-ghost btn-sm" onClick={() => { setLeadSearch(''); setLeadStatus(''); setLeadSource(''); setLeadRep(''); }} id="mgr-dashboard-lead-clear">
+          <button className="btn btn-ghost btn-sm" onClick={() => { setLocalSearch(''); updateParams({ search: '', status: '', source: '', rep: '' }); }} id="mgr-dashboard-lead-clear">
             <X size={13} /> Clear
           </button>
         )}
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-        {filteredLeads.slice(0, 10).map((l) => <LeadCard key={l.id} lead={l} />)}
-        {filteredLeads.length === 0 && <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>{hasLeadFilters ? 'No leads match your filters.' : 'No leads assigned to you yet.'}</p>}
+        {leadPreview.items.map((l) => <LeadCard key={l.id} lead={l} />)}
+        {!leadPreview.loading && leadPreview.items.length === 0 && <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>{hasLeadFilters ? 'No leads match your filters.' : 'No leads assigned to you yet.'}</p>}
       </div>
-      {(hasLeadFilters ? filteredLeads.length : totalLeads) > 10 && (
+      {leadPreview.total > 10 && (
         <button className="btn btn-ghost btn-full" style={{ marginTop: 12 }} onClick={() => navigate('/leads')} id="mgr-dashboard-view-all-leads-btn">
-          View all {hasLeadFilters ? filteredLeads.length : totalLeads} leads
+          View all {leadPreview.total} leads
         </button>
       )}
 
@@ -554,7 +505,7 @@ function AdminDashboard() {
 
 // ── Main Dashboard Page ──────────────────────────────────────────────
 export default function DashboardPage() {
-  const { user, isAdmin, isManager } = useAuth();
+  const { user, isAdmin, isManager, isBackOffice } = useAuth();
 
   const greeting = () => {
     const h = new Date().getHours();
@@ -572,8 +523,9 @@ export default function DashboardPage() {
           <p style={{ color: 'var(--text-muted)' }}>Here's what's happening with your leads today.</p>
         </div>
 
+        {/* Back Office gets the manager's dashboard (its own tasks and leads), not the admin's user directory. */}
         {isAdmin   ? <AdminDashboard />   :
-         isManager ? <ManagerDashboard /> :
+         (isManager || isBackOffice) ? <ManagerDashboard /> :
                      <SalesRepDashboard />}
       </div>
     </>

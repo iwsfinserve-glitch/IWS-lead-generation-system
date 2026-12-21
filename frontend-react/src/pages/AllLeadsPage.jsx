@@ -6,7 +6,7 @@ import Pagination from '../components/common/Pagination';
 import CreateLeadModal from '../components/modals/CreateLeadModal';
 import BulkImportModal from '../components/modals/BulkImportModal';
 import BulkAssignModal from '../components/modals/BulkAssignModal';
-import { getLeads, claimLead, getLeadsSummary, bulkDeleteLeads, getSources } from '../api/leadsApi';
+import { getLeads, getLeadsPage, claimLead, getLeadsSummary, bulkDeleteLeads, getSources } from '../api/leadsApi';
 import { getLeadTransferRequests, updateLeadTransfer, getUsers } from '../api/usersApi';
 import { useAuth } from '../context/AuthContext';
 import { useSearchParams } from 'react-router-dom';
@@ -27,8 +27,12 @@ const STATUS_OPTIONS = [
 ];
 
 export default function AllLeadsPage() {
-  const { isManagerOrAdmin, isAdmin, isManager, user } = useAuth();
-  const TABS = isAdmin ? TABS_ADMIN : isManager ? TABS_MANAGER : TABS_REP;
+  const { isManagerOrAdmin, isAdmin, isManager, isBackOffice, isSalesRep, user } = useAuth();
+  // Only executives and managers may claim a lead for themselves (PATCH /leads/{id}/claim); admin and
+  // Back Office assign leads instead, so they get no Claim button.
+  const canClaim = isSalesRep || isManager;
+  // Back Office works across every team, like admin (IWS decision C2).
+  const TABS = (isAdmin || isBackOffice) ? TABS_ADMIN : isManager ? TABS_MANAGER : TABS_REP;
 
   const [searchParams, setSearchParams] = useSearchParams();
   const tab          = searchParams.get('tab') || 'All';
@@ -63,8 +67,10 @@ export default function AllLeadsPage() {
   const setPage = (val) => updateParams({ page: val });
 
   const [pageSize, setPageSize]   = useState(15);
-  const [leads, setLeads]         = useState([]);
+  const [pageLeads, setPageLeads] = useState([]);   // only the leads on the current page
+  const [total, setTotal]         = useState(0);    // how many leads match the tab + filters
   const [summary, setSummary]     = useState({});
+  const [mySummary, setMySummary] = useState({});
   const [transfers, setTransfers] = useState([]);
   const [sources, setSources]     = useState([]);
   const [reps, setReps]           = useState([]);
@@ -72,7 +78,8 @@ export default function AllLeadsPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [showBulkImport, setShowBulkImport] = useState(false);
   const [showBulkAssign, setShowBulkAssign] = useState(false);
-  const [selectedLeadIds, setSelectedLeadIds] = useState(new Set());
+  // Selected leads, kept across pages (id -> lead) so Bulk Assign knows each lead's current rep.
+  const [selected, setSelected] = useState(new Map());
   
   // Local state for search to avoid lag on every keystroke
   const [localSearch, setLocalSearch] = useState(search);
@@ -86,17 +93,45 @@ export default function AllLeadsPage() {
     return () => clearTimeout(handler);
   }, [localSearch, search]);
 
+  // Server query for the current tab + filters. Returns null when the combination can never match
+  // (e.g. the "Active" tab with the status filter set to "Converted"), so no request is needed.
+  const TAB_STATUSES = {
+    'Unassigned': ['unassigned'], 'Active': ['in_progress', 'potential'], 'Non-Potential': ['non_potential'],
+    'Converted': ['converted_to_investor'], 'Investors': ['existing_investor'],
+  };
+  const buildQuery = () => {
+    const q = { sort: 'name' };
+    let statuses = TAB_STATUSES[tab] || null;
+    if (filterStatus) {
+      if (statuses && !statuses.includes(filterStatus)) return null;
+      statuses = [filterStatus];
+    }
+    if (statuses) q.statuses = statuses.join(',');
+    if (filterSource) q.source_id = filterSource;
+    if (tab === 'My Clients') {
+      if (filterRep && filterRep !== String(user?.id)) return null;
+      q.assigned_rep_id = user?.id;
+    } else if (filterRep === 'unassigned') {
+      q.unassigned_only = true;
+    } else if (filterRep) {
+      q.assigned_rep_id = filterRep;
+    }
+    if (search.trim()) q.search = search.trim();
+    return q;
+  };
+  const queryKey = JSON.stringify(buildQuery());
+
+  // Counts, sources, staff and pending transfers: loaded once and after changes.
   const fetchData = useCallback(async () => {
-    setLoading(true);
     try {
-      const [l, s, src, usersRes] = await Promise.all([
-        getLeads({ limit: 20000 }),
+      const [s, mine, src, usersRes] = await Promise.all([
         getLeadsSummary().catch(() => ({})),
+        user?.id ? getLeadsSummary({ assigned_rep_id: user.id }).catch(() => ({})) : Promise.resolve({}),
         getSources().catch(() => []),
         getUsers().catch(() => []),
       ]);
-      setLeads(l);
       setSummary(s);
+      setMySummary(mine);
       setSources(src);
       setReps(usersRes.filter(u => u.role === 'manager' || u.role === 'sales_rep'));
       if (isManagerOrAdmin) {
@@ -104,19 +139,35 @@ export default function AllLeadsPage() {
         setTransfers(t);
       }
     } catch {
-      toast.error('Failed to load leads');
-    } finally {
-      setLoading(false);
+      toast.error('Failed to load lead counts');
     }
-  }, [isManagerOrAdmin]);
+  }, [isManagerOrAdmin, user?.id]);
 
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  // The current page of leads: only `pageSize` leads come from the server, never the whole database.
+  const [reloadTick, setReloadTick] = useState(0);
+  const reloadPage = () => setReloadTick((n) => n + 1);
+  useEffect(() => {
+    if (tab === 'Transfers') { setLoading(false); return undefined; }
+    const q = JSON.parse(queryKey);
+    if (q === null) { setPageLeads([]); setTotal(0); setLoading(false); return undefined; }
+    let cancelled = false;
+    setLoading(true);
+    getLeadsPage({ ...q, skip: (page - 1) * pageSize, limit: pageSize })
+      .then((res) => { if (!cancelled) { setPageLeads(res.items); setTotal(res.total); } })
+      .catch(() => { if (!cancelled) toast.error('Failed to load leads'); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [queryKey, page, pageSize, tab, reloadTick]);
+
+  const refreshAll = () => { fetchData(); reloadPage(); };
 
   const handleClaim = async (leadId) => {
     try {
       await claimLead(leadId);
       toast.success('Lead claimed!');
-      fetchData();
+      refreshAll();
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Could not claim lead');
     }
@@ -127,21 +178,21 @@ export default function AllLeadsPage() {
       await updateLeadTransfer(id, { status });
       toast.success(status === 'approved' ? 'Transfer approved!' : 'Transfer rejected.');
       setTransfers((prev) => prev.filter((t) => t.id !== id));
-      fetchData();
+      refreshAll();
     } catch {
       toast.error('Action failed');
     }
   };
 
   const handleBulkDelete = async () => {
-    if (!window.confirm(`Are you sure you want to permanently delete ${selectedLeadIds.size} leads? This action cannot be undone.`)) {
+    if (!window.confirm(`Are you sure you want to permanently delete ${selected.size} leads? This action cannot be undone.`)) {
       return;
     }
     try {
-      const res = await bulkDeleteLeads({ lead_ids: Array.from(selectedLeadIds) });
+      const res = await bulkDeleteLeads({ lead_ids: Array.from(selected.keys()) });
       toast.success(`Deleted ${res.deleted_count} leads.`);
-      setSelectedLeadIds(new Set());
-      fetchData();
+      setSelected(new Map());
+      refreshAll();
     } catch (err) {
       toast.error(err.response?.data?.detail || 'Failed to delete leads');
     }
@@ -153,72 +204,16 @@ export default function AllLeadsPage() {
 
   const hasActiveFilters = search.trim() || filterStatus || filterSource || filterRep;
 
-  // Filter leads by tab + search + status + source
-  const tabLeads = () => {
-    let base = leads;
-    // Text search: name, profession, email, phone, source name
-    if (search.trim()) {
-      const t = search.toLowerCase();
-      base = base.filter((l) =>
-        l.name.toLowerCase().includes(t) ||
-        (l.profession || '').toLowerCase().includes(t) ||
-        (l.email || '').toLowerCase().includes(t) ||
-        (l.phone_number || '').toLowerCase().includes(t) ||
-        (l.source_name || '').toLowerCase().includes(t)
-      );
-    }
-    // Status filter
-    if (filterStatus) {
-      base = base.filter((l) => l.status === filterStatus);
-    }
-    // Source filter
-    if (filterSource) {
-      base = base.filter((l) => String(l.source_id) === filterSource);
-    }
-    // Assigned Rep filter
-    if (filterRep) {
-      if (filterRep === 'unassigned') {
-        base = base.filter((l) => !l.assigned_rep_id);
-      } else {
-        base = base.filter((l) => String(l.assigned_rep_id) === filterRep);
-      }
-    }
-    let result = [];
-    switch (tab) {
-      case 'My Clients':
-        // Sales reps see their assigned leads AND existing investors
-        if (!isManagerOrAdmin) {
-          result = base.filter((l) => l.assigned_rep_id === user?.id || l.status === 'existing_investor' && l.assigned_rep_id === user?.id);
-        } else {
-          result = base.filter((l) => l.assigned_rep_id === user?.id);
-        }
-        break;
-      case 'Unassigned': result = base.filter((l) => l.status === 'unassigned'); break;
-      case 'Active':     result = base.filter((l) => ['in_progress', 'potential'].includes(l.status)); break;
-      case 'Non-Potential': result = base.filter((l) => l.status === 'non_potential'); break;
-      case 'Converted':  result = base.filter((l) => l.status === 'converted_to_investor'); break;
-      case 'Investors':  result = base.filter((l) => l.status === 'existing_investor'); break;
-      case 'Transfers':  result = []; break;
-      default:           result = base; break;
-    }
-    return result.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-  };
-
-  const filtered = tabLeads();
-  const paginated = filtered.slice((page - 1) * pageSize, page * pageSize);
-
   const tabCount = (t) => {
     switch (t) {
-      case 'All':  return summary.total || leads.length;
-      case 'My Clients':   return !isManagerOrAdmin
-        ? leads.filter((l) => l.assigned_rep_id === user?.id).length
-        : leads.filter((l) => l.assigned_rep_id === user?.id).length;
-      case 'Unassigned': return summary.unassigned || leads.filter((l) => l.status === 'unassigned').length;
-      case 'Active':     return ((summary.in_progress || 0) + (summary.potential || 0)) || leads.filter((l) => ['in_progress', 'potential'].includes(l.status)).length;
-      case 'Non-Potential': return summary.non_potential || leads.filter((l) => l.status === 'non_potential').length;
-      case 'Converted':  return summary.converted_to_investor || leads.filter((l) => l.status === 'converted_to_investor').length;
-      case 'Investors':  return summary.existing_investor || leads.filter((l) => l.status === 'existing_investor').length;
-      case 'Transfers':  return transfers.filter((t) => t.status === 'pending').length;
+      case 'All':           return summary.total || 0;
+      case 'My Clients':    return mySummary.total || 0;
+      case 'Unassigned':    return summary.unassigned || 0;
+      case 'Active':        return (summary.in_progress || 0) + (summary.potential || 0);
+      case 'Non-Potential': return summary.non_potential || 0;
+      case 'Converted':     return summary.converted_to_investor || 0;
+      case 'Investors':     return summary.existing_investor || 0;
+      case 'Transfers':     return transfers.filter((t) => t.status === 'pending').length;
       default: return 0;
     }
   };
@@ -270,18 +265,20 @@ export default function AllLeadsPage() {
     toast.success(`Exported ${leadsToExport.length} leads to CSV!`);
   };
 
-  const handleExportMyClients = () => {
-    const myClients = leads
-      .filter((l) => l.assigned_rep_id === user?.id)
-      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-    exportLeadsToCSV(myClients, 'my-clients');
+  // Exports fetch their list only when the button is clicked (the page itself never holds all leads).
+  const byName = (a, b) => (a.name || '').localeCompare(b.name || '');
+  const handleExportMyClients = async () => {
+    try {
+      const rows = await getLeads({ assigned_rep_id: user?.id, limit: 20000 });
+      exportLeadsToCSV(rows.sort(byName), 'my-clients');
+    } catch { toast.error('Export failed'); }
   };
 
-  const handleExportUnassigned = () => {
-    const unassigned = leads
-      .filter((l) => l.status === 'unassigned')
-      .sort((a, b) => (a.name || '').localeCompare(b.name || ''));
-    exportLeadsToCSV(unassigned, 'unassigned-leads');
+  const handleExportUnassigned = async () => {
+    try {
+      const rows = await getLeads({ status: 'unassigned', limit: 20000 });
+      exportLeadsToCSV(rows.sort(byName), 'unassigned-leads');
+    } catch { toast.error('Export failed'); }
   };
 
   return (
@@ -426,7 +423,7 @@ export default function AllLeadsPage() {
           <>
             {loading ? (
               <div className="loading-center"><div className="spinner" /> Loading leads…</div>
-            ) : filtered.length === 0 ? (
+            ) : pageLeads.length === 0 ? (
               <div className="empty-state">
                 <div className="empty-state-icon"><Target size={48} /></div>
                 <div className="empty-state-title">No leads found</div>
@@ -436,7 +433,7 @@ export default function AllLeadsPage() {
               <>
                 <div className="results-bar">
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 12 }}>
-                    <span>Showing {paginated.length} of {filtered.length} leads
+                    <span>Showing {pageLeads.length} of {total} leads
                     {hasActiveFilters && <span style={{ marginLeft: 6, color: 'var(--primary)', fontWeight: 600 }}>· Filtered</span>}</span>
                     <select 
                       className="form-select" 
@@ -456,50 +453,50 @@ export default function AllLeadsPage() {
                         type="checkbox" 
                         className="form-input" 
                         style={{ width: 14, height: 14 }}
-                        checked={paginated.length > 0 && paginated.every(l => selectedLeadIds.has(l.id))}
+                        checked={pageLeads.length > 0 && pageLeads.every(l => selected.has(l.id))}
                         onChange={(e) => {
-                          const newSet = new Set(selectedLeadIds);
+                          const next = new Map(selected);
                           if (e.target.checked) {
-                            paginated.forEach(l => newSet.add(l.id));
+                            pageLeads.forEach(l => next.set(l.id, l));
                           } else {
-                            paginated.forEach(l => newSet.delete(l.id));
+                            pageLeads.forEach(l => next.delete(l.id));
                           }
-                          setSelectedLeadIds(newSet);
+                          setSelected(next);
                         }}
                       /> Select All on Page
                     </label>
                   )}
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {paginated.map((l) => (
+                  {pageLeads.map((l) => (
                     <LeadCard
                       key={l.id}
                       lead={l}
-                      showClaimBtn={tab === 'Unassigned' || tab === 'All'}
+                      showClaimBtn={(tab === 'Unassigned' || tab === 'All') && canClaim}
                       onClaim={handleClaim}
                       selectable={isManagerOrAdmin}
-                      isSelected={selectedLeadIds.has(l.id)}
+                      isSelected={selected.has(l.id)}
                       onSelect={(id, checked) => {
-                        const newSet = new Set(selectedLeadIds);
-                        if (checked) newSet.add(id);
-                        else newSet.delete(id);
-                        setSelectedLeadIds(newSet);
+                        const next = new Map(selected);
+                        if (checked) next.set(id, l);
+                        else next.delete(id);
+                        setSelected(next);
                       }}
                     />
                   ))}
                 </div>
-                <Pagination total={filtered.length} page={page} pageSize={pageSize} onPage={setPage} />
+                <Pagination total={total} page={page} pageSize={pageSize} onPage={setPage} />
               </>
             )}
           </>
         )}
       </div>
 
-      {selectedLeadIds.size > 0 && isManagerOrAdmin && (
+      {selected.size > 0 && isManagerOrAdmin && (
         <div className="bulk-action-bar">
-          <span style={{ fontWeight: 600 }}>{selectedLeadIds.size} leads selected</span>
+          <span style={{ fontWeight: 600 }}>{selected.size} leads selected</span>
           <div className="bulk-action-buttons">
-            <button className="btn btn-ghost btn-sm" onClick={() => setSelectedLeadIds(new Set())}>Clear</button>
+            <button className="btn btn-ghost btn-sm" onClick={() => setSelected(new Map())}>Clear</button>
             {user?.role === 'admin' && (
               <button className="btn btn-danger btn-sm" onClick={handleBulkDelete}>Delete</button>
             )}
@@ -508,13 +505,13 @@ export default function AllLeadsPage() {
         </div>
       )}
 
-      {showCreate && <CreateLeadModal onClose={() => setShowCreate(false)} onCreated={() => { setShowCreate(false); fetchData(); }} />}
-      {showBulkImport && <BulkImportModal onClose={() => setShowBulkImport(false)} onImported={() => { setShowBulkImport(false); fetchData(); }} />}
+      {showCreate && <CreateLeadModal onClose={() => setShowCreate(false)} onCreated={() => { setShowCreate(false); refreshAll(); }} />}
+      {showBulkImport && <BulkImportModal onClose={() => setShowBulkImport(false)} onImported={() => { setShowBulkImport(false); refreshAll(); }} />}
       {showBulkAssign && (
         <BulkAssignModal 
           onClose={() => setShowBulkAssign(false)} 
-          selectedLeads={leads.filter(l => selectedLeadIds.has(l.id))}
-          onAssigned={() => { setShowBulkAssign(false); setSelectedLeadIds(new Set()); fetchData(); }} 
+          selectedLeads={Array.from(selected.values())}
+          onAssigned={() => { setShowBulkAssign(false); setSelected(new Map()); refreshAll(); }} 
         />
       )}
     </>

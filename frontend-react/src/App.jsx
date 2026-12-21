@@ -1,10 +1,9 @@
 import { useState } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from './context/AuthContext';
 import ProtectedRoute from './components/layout/ProtectedRoute';
 import Sidebar from './components/layout/Sidebar';
-import Navbar from './components/layout/Navbar';
 
 import LoginPage        from './pages/LoginPage';
 import DashboardPage    from './pages/DashboardPage';
@@ -17,15 +16,14 @@ import ReportsPage      from './pages/ReportsPage';
 import UserDetailsPage  from './pages/UserDetailsPage';
 import UsersPage        from './pages/UsersPage';
 import MyTeamPage       from './pages/MyTeamPage';
+import TeamMemberPage   from './pages/TeamMemberPage';
+import LeaveCoverPage   from './pages/LeaveCoverPage';
 import LeadUpdateRequestsPage from './pages/LeadUpdateRequestsPage';
-import WhatsAppInbox from './pages/WhatsAppInbox';
-import WhatsAppWidget from './components/chat/WhatsAppWidget';
 
 // Layout wrapper for authenticated pages
 function AppLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);  // mobile: is sidebar drawer open
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false); // desktop: icon-only rail
-  const location = useLocation();
 
   const closeSidebar = () => setSidebarOpen(false);
   const toggleSidebar = () => setSidebarOpen((prev) => !prev);
@@ -55,7 +53,6 @@ function AppLayout() {
       <div className="main-content">
         <Outlet context={{ toggleSidebar }} />
       </div>
-      {location.pathname !== '/chats' && <WhatsAppWidget />}
     </div>
   );
 }
@@ -95,22 +92,27 @@ export default function App() {
             <Route path="/leads/:id"        element={<LeadDetailsPage />} />
             <Route path="/appointments"     element={<AppointmentsPage />} />
             <Route path="/tasks"            element={<TasksPage />} />
+            <Route path="/leave-cover"      element={<LeaveCoverPage />} />
             <Route path="/emails"           element={<EmailLeadsPage />} />
-            <Route path="/chats"            element={<WhatsAppInbox />} />
             <Route path="/reports"          element={<ReportsPage />} />
             <Route path="/users"            element={
-              <ProtectedRoute roles={['admin', 'manager']}>
+              <ProtectedRoute roles={['admin', 'manager', 'back_office']}>
                 <UsersPage />
               </ProtectedRoute>
             } />
             <Route path="/users/:id"        element={<UserDetailsPage />} />
             <Route path="/my-team"          element={
-              <ProtectedRoute roles={['manager']}>
+              <ProtectedRoute roles={['manager', 'admin', 'back_office']}>
                 <MyTeamPage />
               </ProtectedRoute>
             } />
+            <Route path="/my-team/:id"      element={
+              <ProtectedRoute roles={['manager', 'admin', 'back_office']}>
+                <TeamMemberPage />
+              </ProtectedRoute>
+            } />
             <Route path="/lead-update-requests" element={
-              <ProtectedRoute roles={['admin', 'manager']}>
+              <ProtectedRoute roles={['admin', 'manager', 'back_office']}>
                 <LeadUpdateRequestsPage />
               </ProtectedRoute>
             } />

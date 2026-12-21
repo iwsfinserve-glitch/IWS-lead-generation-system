@@ -24,3 +24,7 @@ export const getLeadAIClassification = (leadId) =>
 export const triggerLeadAIClassification = (leadId) =>
   api.post(`/leads/${leadId}/ai/client-classification`).then((r) => r.data);
 
+
+// AI catch-up summary: "where are we with this client" (made only from what the CRM holds).
+export const getCatchUp = (leadId) => api.get(`/leads/${leadId}/ai/catch-up`).then((r) => r.data);
+export const makeCatchUp = (leadId) => api.post(`/leads/${leadId}/ai/catch-up`).then((r) => r.data);

@@ -15,7 +15,7 @@ Task         — An internal work item assigned to a user, optionally
 from datetime import date, datetime, timezone
 
 from sqlalchemy import (
-    Integer, String, Boolean, Enum, Date, DateTime, ForeignKey, Text, JSON, Index,
+    Integer, String, Boolean, Enum, Date, DateTime, ForeignKey, Text, JSON, Index, CheckConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -153,6 +153,7 @@ class Task(Base):
     """
 
     __tablename__ = "tasks"
+    __table_args__ = (CheckConstraint("priority IN ('high', 'medium', 'low')", name="ck_tasks_priority"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
 
@@ -162,12 +163,21 @@ class Task(Base):
     assigned_by: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("users.id"), nullable=True,
     )
+    # The client/lead this task is about. Optional so personal tasks still work; SET NULL so deleting a
+    # lead never deletes the task history.
+    lead_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("leads.id", ondelete="SET NULL"), nullable=True, index=True,
+    )
 
     title: Mapped[str] = mapped_column(String(500), nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(
         String(50), nullable=False, default="needsAction",
-        comment="needsAction | completed",
+        comment="needsAction | completed | cancelled",
+    )
+    priority: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="medium", server_default="medium",
+        comment="high | medium | low",
     )
 
     assigned_on: Mapped[datetime] = mapped_column(
@@ -196,6 +206,11 @@ class Task(Base):
     completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True,
     )
+    # Cancelling keeps the task in the history with the reason, instead of deleting it.
+    cancelled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True,
+    )
+    cancel_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     google_task_id: Mapped[str | None] = mapped_column(
         String(255), unique=True, nullable=True,
@@ -212,6 +227,9 @@ class Task(Base):
     assigner: Mapped["User | None"] = relationship(                    # noqa: F821
         "User", back_populates="tasks_assigned",
         foreign_keys=[assigned_by], lazy="selectin",
+    )
+    lead: Mapped["Lead | None"] = relationship(                         # noqa: F821
+        "Lead", foreign_keys=[lead_id], lazy="selectin",
     )
 
     def __repr__(self) -> str:
@@ -397,6 +415,9 @@ class LeadUpdateRequest(Base):
     proposed_source_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("lead_sources.id", ondelete="SET NULL"), nullable=True,
     )
+    # Detail that goes with the source (e.g. who referred the lead). When the source changes, the lead
+    # takes this detail as-is (None clears it); with no source change, None means "not changing".
+    proposed_source_detail: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     # Snapshot of current values at request time — used for the diff display
     current_email: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -406,6 +427,7 @@ class LeadUpdateRequest(Base):
     current_source_id: Mapped[int | None] = mapped_column(
         Integer, ForeignKey("lead_sources.id", ondelete="SET NULL"), nullable=True,
     )
+    current_source_detail: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     reason: Mapped[str] = mapped_column(Text, nullable=False)
 
@@ -430,6 +452,12 @@ class LeadUpdateRequest(Base):
     )
     manager: Mapped["User"] = relationship(                                                 # noqa: F821
         "User", foreign_keys=[manager_id], lazy="selectin",
+    )
+    proposed_source: Mapped["LeadSource | None"] = relationship(                             # noqa: F821
+        "LeadSource", foreign_keys=[proposed_source_id], lazy="selectin",
+    )
+    current_source: Mapped["LeadSource | None"] = relationship(                              # noqa: F821
+        "LeadSource", foreign_keys=[current_source_id], lazy="selectin",
     )
 
     def __repr__(self) -> str:

@@ -2,14 +2,17 @@
 Appointment routes — CRUD with timeline logging and background Google Calendar sync.
 """
 
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
-from sqlalchemy import select
+from sqlalchemy import select, case
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.session import get_db
 from app.db.base import User, Lead, Appointment, LeadTimeline
 from app.schemas.appointment import AppointmentCreate, AppointmentRead, AppointmentUpdate
 from app.api.dependencies import get_current_user
+from app.api.lead_access import ensure_can_view_lead
 from app.services.ai_sync import trigger_ai_analysis_background
 
 router = APIRouter(prefix="/appointments", tags=["Appointments"])
@@ -23,19 +26,38 @@ async def list_appointments(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """List appointments. When user_id is not provided, users see only their own appointments."""
+    """List appointments.
+
+    - On a client's page (lead_id): every appointment with that client, if the user may see the client
+      (app.api.lead_access), whoever booked it.
+    - Otherwise reps see their own; others see `user_id`'s if given, else their own.
+
+    Order: upcoming ones first, soonest first; then past ones, most recent first.
+    """
     query = select(Appointment)
-    if current_user.role.value == "sales_rep":
+    if lead_id is not None:
+        lead = (await db.execute(select(Lead).where(Lead.id == lead_id))).scalar_one_or_none()
+        if not lead:
+            raise HTTPException(status_code=404, detail="Lead not found")
+        await ensure_can_view_lead(db, lead, current_user)
+        query = query.where(Appointment.lead_id == lead_id)
+        if user_id is not None and not current_user.is_sales_rep:
+            query = query.where(Appointment.user_id == user_id)
+    elif current_user.role.value == "sales_rep":
         query = query.where(Appointment.user_id == current_user.id)
     elif user_id is not None:
         query = query.where(Appointment.user_id == user_id)
-    elif lead_id is None:
+    else:
         query = query.where(Appointment.user_id == current_user.id)
-    if lead_id:
-        query = query.where(Appointment.lead_id == lead_id)
     if status:
         query = query.where(Appointment.status == status)
-    query = query.order_by(Appointment.start_time.desc())
+    now = datetime.now(timezone.utc)
+    is_upcoming = Appointment.end_time >= now
+    query = query.order_by(
+        case((is_upcoming, 0), else_=1),
+        case((is_upcoming, Appointment.start_time), else_=None).asc(),
+        Appointment.start_time.desc(),
+    )
     result = await db.execute(query)
     return [AppointmentRead.from_orm_appointment(a) for a in result.scalars().all()]
 
@@ -54,6 +76,7 @@ async def create_appointment(
         raise HTTPException(status_code=404, detail="Lead not found")
     if current_user.role.value == "sales_rep" and lead.assigned_rep_id != current_user.id:
         raise HTTPException(status_code=403, detail="You can only book appointments for your assigned leads")
+    await ensure_can_view_lead(db, lead, current_user)
 
     appointment = Appointment(
         lead_id=payload.lead_id, user_id=current_user.id, title=payload.title,
