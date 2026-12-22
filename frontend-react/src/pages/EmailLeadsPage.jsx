@@ -10,7 +10,10 @@ import Modal from '../components/common/Modal';
 import { formatDate, formatDateTime, formatTime } from '../utils/dates';
 
 export default function EmailLeadsPage() {
-  const { user } = useAuth();
+  const { user, isAdmin, isBackOffice } = useAuth();
+  // Admin and Back Office work across every team and usually have no leads of their own, so they may pick
+  // any lead. Everyone else picks from the leads assigned to them.
+  const pickFromAllLeads = isAdmin || isBackOffice;
   const [selectedLeadId, setSelectedLeadId] = useState('');
   const [selectedLead, setSelectedLead] = useState(null);
   const [subject, setSubject] = useState('');
@@ -93,11 +96,11 @@ export default function EmailLeadsPage() {
           <form onSubmit={handleSend}>
             <div className="form-group">
               <label className="form-label" htmlFor="email-lead-search">Select Lead *</label>
-              {/* Searches your leads on the server as you type (it used to download up to 1,000 leads). */}
+              {/* Searches the leads you may email on the server as you type (it used to download up to 1,000 leads). */}
               <LeadSearchSelect
                 id="email-lead-search"
                 value={selectedLeadId}
-                assignedRepId={user?.id}
+                assignedRepId={pickFromAllLeads ? undefined : user?.id}
                 onChange={(id, lead) => { setSelectedLeadId(id ? String(id) : ''); setSelectedLead(lead); }}
               />
               {selectedLead && (
